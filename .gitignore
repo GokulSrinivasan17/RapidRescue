@@ -1,0 +1,48 @@
+﻿# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# User uploads and personal documents
+**/uploads/
+**/driver_documents/
+**/emergencies/
+
+# Node.js and Expo
+node_modules/
+.expo/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Android generated files and signing credentials
+**/.gradle/
+**/.kotlin/
+**/build/
+**/local.properties
+**/debug.keystore
+*.jks
+*.keystore
+
+# Compiled application packages
+*.apk
+*.aab
+
+# IDE and operating system files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db

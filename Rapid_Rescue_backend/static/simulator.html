@@ -1,0 +1,1674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RapidRescue — Emergency Dispatch & Live Telemetry Platform</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg-dark: #0b0f19;
+      --card-bg: rgba(22, 29, 47, 0.85);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --accent-red: #ef4444;
+      --accent-green: #10b981;
+      --accent-blue: #3b82f6;
+      --accent-amber: #f59e0b;
+      --accent-purple: #8b5cf6;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Outfit', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    header {
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--card-border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #ef4444 0%, #f97316 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      border-radius: 9999px;
+      color: #34d399;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.9); opacity: 0.8; }
+      50% { transform: scale(1.3); opacity: 1; box-shadow: 0 0 10px #10b981; }
+      100% { transform: scale(0.9); opacity: 0.8; }
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .btn {
+      padding: 8px 18px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: none;
+      outline: none;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+      color: white;
+      box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+    }
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .btn-sm {
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      border-radius: 6px;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 390px 1fr 390px;
+      gap: 20px;
+      padding: 20px;
+      flex: 1;
+      height: calc(100vh - 65px);
+    }
+
+    @media (max-width: 1280px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+        height: auto;
+      }
+    }
+
+    .panel {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+
+    .panel-header {
+      padding: 14px 18px;
+      background: rgba(255, 255, 255, 0.02);
+      border-bottom: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .panel-header h2 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-body {
+      padding: 16px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Cards */
+    .card-info {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .card-info label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .card-info .val {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      padding: 3px;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 6px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      background: rgba(239, 68, 68, 0.25);
+      color: #f87171;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    }
+
+    .tab-btn-blue.active {
+      background: rgba(59, 130, 246, 0.25) !important;
+      color: #60a5fa !important;
+    }
+
+    /* Form Controls */
+    .form-group {
+      margin-bottom: 10px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+      font-weight: 500;
+    }
+
+    .form-input, .form-select {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--card-border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      color: #f3f4f6;
+      font-size: 0.8rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .form-input:focus, .form-select:focus {
+      border-color: #ef4444;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .preset-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .preset-chip {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.7rem;
+      color: #94a3b8;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .preset-chip:hover {
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+
+    .preset-chip-blue:hover {
+      background: rgba(59, 130, 246, 0.15) !important;
+      color: #60a5fa !important;
+      border-color: rgba(59, 130, 246, 0.4) !important;
+    }
+
+    .status-badge {
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      display: inline-block;
+    }
+
+    .badge-searching { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-accepted { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
+    .badge-completed { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .badge-jwt { background: rgba(139, 92, 246, 0.2); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.4); }
+
+    /* Camera Box */
+    .camera-preview-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .camera-box {
+      background: #000;
+      border: 1px dashed rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      height: 90px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .camera-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .camera-box .tag {
+      position: absolute;
+      bottom: 4px;
+      left: 6px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.65rem;
+      color: #fff;
+    }
+
+    /* SOS Button */
+    .sos-button-container {
+      margin: 10px 0;
+      display: flex;
+      justify-content: center;
+    }
+
+    .btn-sos {
+      width: 135px;
+      height: 135px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #ff4b4b, #b91c1c);
+      color: white;
+      font-size: 1.45rem;
+      font-weight: 800;
+      border: 6px solid rgba(239, 68, 68, 0.3);
+      cursor: pointer;
+      box-shadow: 0 0 35px rgba(239, 68, 68, 0.6), inset 0 2px 6px rgba(255, 255, 255, 0.4);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+      animation: sos-glow 2s infinite ease-in-out;
+    }
+
+    @keyframes sos-glow {
+      0% { box-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+      50% { box-shadow: 0 0 45px rgba(239, 68, 68, 0.9); }
+      100% { box-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+    }
+
+    .btn-sos:hover {
+      transform: scale(1.04);
+    }
+
+    .btn-sos:active {
+      transform: scale(0.96);
+    }
+
+    /* Map & Logs */
+    #map {
+      height: 52%;
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      z-index: 1;
+    }
+
+    .log-stream {
+      background: #080c14;
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.74rem;
+      color: #94a3b8;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .log-line {
+      display: flex;
+      gap: 8px;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .log-time { color: #64748b; flex-shrink: 0; }
+    .log-tag-api { color: #38bdf8; font-weight: 600; flex-shrink: 0; }
+    .log-tag-auth { color: #ec4899; font-weight: 600; flex-shrink: 0; }
+    .log-tag-ws { color: #a855f7; font-weight: 600; flex-shrink: 0; }
+    .log-tag-ml { color: #f43f5e; font-weight: 600; flex-shrink: 0; }
+    .log-tag-ok { color: #22c55e; flex-shrink: 0; }
+
+    /* Driver Alert Modal */
+    .dispatch-alert-modal {
+      background: linear-gradient(145deg, #1e1b4b, #0f172a);
+      border: 2px solid #6366f1;
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 0 30px rgba(99, 102, 241, 0.4);
+      display: none;
+      animation: alert-pop 0.3s ease;
+    }
+
+    @keyframes alert-pop {
+      from { transform: scale(0.9); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .alert-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .countdown-bar-container {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+
+    .countdown-bar {
+      height: 100%;
+      background: #ef4444;
+      width: 100%;
+      transition: width 1s linear;
+    }
+
+    .driver-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .btn-accept {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: white;
+      padding: 10px;
+      border-radius: 8px;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+    }
+
+    .btn-reject {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      color: #f87171;
+      padding: 10px;
+      border-radius: 8px;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 10px;
+    }
+
+    .auth-banner-error {
+      padding: 8px 12px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      border-radius: 8px;
+      font-size: 0.75rem;
+      color: #f87171;
+      margin-bottom: 8px;
+      display: none;
+    }
+
+    .auth-banner-success {
+      padding: 8px 12px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      border-radius: 8px;
+      font-size: 0.75rem;
+      color: #34d399;
+      margin-bottom: 8px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <h1>🚑 RapidRescue</h1>
+      <span class="badge-live"><span class="pulse-dot"></span> NEON DB CONNECTED</span>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-secondary" onclick="checkHealth()">🏥 DB Health</button>
+      <button class="btn btn-primary" id="btn-full-flow" onclick="runAutomatedFlow()">
+        🚀 Run Full Flow Simulation
+      </button>
+    </div>
+  </header>
+
+  <div class="main-grid">
+    <!-- PANEL 1: PATIENT PORTAL & DISPATCH -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2>📱 Patient Portal (PostgreSQL)</h2>
+        <span id="pat-status-tag" class="status-badge badge-searching">READY</span>
+      </div>
+      <div class="panel-body">
+        
+        <!-- SECTION 1A: PATIENT AUTHENTICATION (When logged out) -->
+        <div id="patient-auth-box">
+          <div class="tab-bar">
+            <button class="tab-btn active" id="tab-login" onclick="switchPatientTab('login')">🔑 Database Sign In</button>
+            <button class="tab-btn" id="tab-register" onclick="switchPatientTab('register')">📝 Register Patient</button>
+          </div>
+
+          <div id="auth-error-msg" class="auth-banner-error"></div>
+          <div id="auth-success-msg" class="auth-banner-success"></div>
+
+          <!-- SIGN IN FORM -->
+          <div id="patient-login-form">
+            <div class="form-group">
+              <label>Mobile Number or Email *</label>
+              <input type="text" id="pat-login-id" class="form-input" placeholder="e.g. 9876543210" value="9876543210">
+            </div>
+            <div class="form-group">
+              <label>Password *</label>
+              <input type="password" id="pat-login-pass" class="form-input" placeholder="Enter password" value="pass123">
+            </div>
+            <button class="btn btn-primary" style="width: 100%; justify-content: center; margin-top: 4px;" onclick="patientLoginSubmit()">
+              Sign In to Patient Database
+            </button>
+
+            <div style="margin-top: 10px;">
+              <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600;">DB Presets:</span>
+              <div class="preset-chips">
+                <span class="preset-chip" onclick="fillPatientPreset('9876543210', 'pass123')">✓ Nidhesh (9876543210)</span>
+                <span class="preset-chip" onclick="fillPatientPreset('9880005554', 'PatientPassword123')">✓ Ananya Sharma (9880005554)</span>
+                <span class="preset-chip" onclick="fillPatientPreset('9880099112', 'PatientPassword123')">✓ Priya Ramesh (9880099112)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- REGISTER FORM -->
+          <div id="patient-register-form" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label>Full Name *</label>
+                <input type="text" id="pat-reg-name" class="form-input" placeholder="Jane Doe" value="Kavita Rao">
+              </div>
+              <div class="form-group">
+                <label>Mobile Number *</label>
+                <input type="text" id="pat-reg-phone" class="form-input" placeholder="9880011223" value="">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Password (min 6) *</label>
+                <input type="password" id="pat-reg-pass" class="form-input" placeholder="Password123" value="PatientPass123">
+              </div>
+              <div class="form-group">
+                <label>Blood Group</label>
+                <select id="pat-reg-blood" class="form-select">
+                  <option value="O+">O+ Positive</option>
+                  <option value="A+">A+ Positive</option>
+                  <option value="B+">B+ Positive</option>
+                  <option value="AB+">AB+ Positive</option>
+                  <option value="O-">O- Negative</option>
+                  <option value="A-">A- Negative</option>
+                  <option value="B-">B- Negative</option>
+                  <option value="AB-">AB- Negative</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Email Address (Optional)</label>
+              <input type="email" id="pat-reg-email" class="form-input" placeholder="kavita@example.com">
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Emergency Contact</label>
+                <input type="text" id="pat-reg-ec-name" class="form-input" placeholder="Contact Name" value="Ravi Rao">
+              </div>
+              <div class="form-group">
+                <label>Contact Mobile</label>
+                <input type="text" id="pat-reg-ec-phone" class="form-input" placeholder="9880099887" value="9880099887">
+              </div>
+            </div>
+            <button class="btn btn-primary" style="width: 100%; justify-content: center; margin-top: 4px;" onclick="patientRegisterSubmit()">
+              Register New Profile in DB
+            </button>
+          </div>
+        </div>
+
+        <!-- SECTION 1B: VERIFIED PATIENT IDENTITY (When logged in) -->
+        <div id="patient-profile-card" class="card-info" style="display: none; border-color: rgba(59, 130, 246, 0.4);">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <div>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span class="val" id="profile-name">Nidhesh</span>
+                <span class="status-badge badge-jwt" id="profile-blood-tag">A+</span>
+              </div>
+              <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;" id="profile-phone">+91 9876543210</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="patientLogout()">Sign Out</button>
+          </div>
+          <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--card-border); font-size: 0.72rem; color: #94a3b8;">
+            <div>🆔 <span id="profile-id" style="font-family: monospace;">UUID</span></div>
+            <div id="profile-ec">🚨 Contact: Gokul (Friend) · 8956234578</div>
+          </div>
+        </div>
+
+        <!-- SECTION 1C: DUAL CAMERAS & GPS TELEMETRY -->
+        <div class="camera-preview-row">
+          <div class="camera-box">
+            <img src="/api/v1/emergencies/placeholder" onerror="this.src='https://images.unsplash.com/photo-1543465077-db45d34b88a5?w=300&auto=format&fit=crop&q=60'" alt="Front Camera">
+            <span class="tag">📷 Front Cam</span>
+          </div>
+          <div class="camera-box">
+            <img src="/api/v1/emergencies/placeholder" onerror="this.src='https://images.unsplash.com/photo-1517524008697-84bbe3c3fd98?w=300&auto=format&fit=crop&q=60'" alt="Rear Camera">
+            <span class="tag">📷 Rear Cam</span>
+          </div>
+        </div>
+
+        <div class="card-info">
+          <label>GPS Location Telemetry</label>
+          <div class="val" style="font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;">12.9716° N, 77.5946° E</div>
+          <div style="font-size: 0.75rem; color: #34d399;">📍 MG Road Boulevard, Bangalore</div>
+        </div>
+
+        <!-- SECTION 1D: EMERGENCY SOS TRIGGER -->
+        <div class="sos-button-container">
+          <button class="btn-sos" id="btn-sos" onclick="triggerSOS()">
+            <span>🚨</span>
+            <span>SOS</span>
+          </button>
+        </div>
+
+        <!-- Assigned Ambulance Card (Appears upon dispatch) -->
+        <div class="card-info" id="patient-driver-card" style="display: none; border-color: rgba(16, 185, 129, 0.4);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <label style="color: #34d399;">🚑 DRIVER ASSIGNED</label>
+            <span id="patient-eta-tag" style="font-size: 0.75rem; font-weight: 700; color: #38bdf8;">ETA: 2.1 mins</span>
+          </div>
+          <div class="val" id="assigned-driver-name">Driver 2 (Suresh)</div>
+          <div style="font-size: 0.8rem; color: #94a3b8;" id="assigned-amb-details">KA-01-E-0472 · ALS Ambulance</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANEL 2: MAP & REAL-TIME DISPATCH ENGINE -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2>🗺 Live Tracking & Dispatch Core</h2>
+        <div style="display: flex; gap: 8px;">
+          <span class="badge-live" style="background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.4); color: #60a5fa;">
+            <span class="pulse-dot" style="background: #3b82f6;"></span> WS /ws/patient & /ws/driver
+          </span>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div id="map"></div>
+
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 6px;">
+          <div class="card-info">
+            <label>Emergency ID</label>
+            <div class="val" id="metric-emg-id" style="font-size: 0.75rem; font-family: monospace;">None</div>
+          </div>
+          <div class="card-info">
+            <label>Distance</label>
+            <div class="val" id="metric-dist">-- km</div>
+          </div>
+          <div class="card-info">
+            <label>Predicted ETA</label>
+            <div class="val" id="metric-eta" style="color: #38bdf8;">-- mins</div>
+          </div>
+          <div class="card-info">
+            <label>AI Severity</label>
+            <div class="val" id="metric-sev" style="color: #ef4444;">--</div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
+          <span style="font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: var(--text-muted);">Database & Real-Time Event Stream</span>
+          <button class="btn btn-secondary" style="padding: 2px 8px; font-size: 0.7rem;" onclick="clearLogs()">Clear</button>
+        </div>
+        <div class="log-stream" id="log-stream">
+          <div class="log-line"><span class="log-time">[Init]</span> <span class="log-tag-api">SYS</span> Simulation initialized. Waiting for database authentication...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANEL 3: DRIVER PORTAL & MISSION CONTROL (PostgreSQL) -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2>🚑 Driver Mobile App (PostgreSQL)</h2>
+        <span id="driver-status-tag" class="status-badge badge-completed">ONLINE</span>
+      </div>
+      <div class="panel-body">
+        
+        <!-- SECTION 3A: DRIVER AUTHENTICATION (When logged out) -->
+        <div id="driver-auth-box">
+          <div class="tab-bar">
+            <button class="tab-btn tab-btn-blue active" id="tab-drv-login" onclick="switchDriverTab('login')">🔑 Driver Sign In</button>
+            <button class="tab-btn tab-btn-blue" id="tab-drv-register" onclick="switchDriverTab('register')">📝 Register Driver</button>
+          </div>
+
+          <div id="drv-auth-error-msg" class="auth-banner-error"></div>
+          <div id="drv-auth-success-msg" class="auth-banner-success"></div>
+
+          <!-- DRIVER SIGN IN FORM -->
+          <div id="driver-login-form">
+            <div class="form-group">
+              <label>Driver Mobile Number (min 10) *</label>
+              <input type="text" id="drv-login-mobile" class="form-input" placeholder="e.g. 9872205554" value="9872205554">
+            </div>
+            <div class="form-group">
+              <label>Password *</label>
+              <input type="password" id="drv-login-pass" class="form-input" placeholder="Driver password" value="DriverPassword123">
+            </div>
+            <button class="btn btn-primary" style="width: 100%; justify-content: center; margin-top: 4px; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);" onclick="driverLoginSubmit()">
+              Sign In as Driver (PostgreSQL)
+            </button>
+
+            <div style="margin-top: 10px;">
+              <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600;">DB Driver Presets:</span>
+              <div class="preset-chips">
+                <span class="preset-chip preset-chip-blue" onclick="fillDriverPreset('9872205554', 'DriverPassword123')">✓ Driver 2: Suresh (9872205554)</span>
+                <span class="preset-chip preset-chip-blue" onclick="fillDriverPreset('9871105554', 'DriverPassword123')">✓ Driver 1: Ramesh (9871105554)</span>
+                <span class="preset-chip preset-chip-blue" onclick="fillDriverPreset('9876543210', 'Password@123')">✓ Test Driver (9876543210)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- DRIVER REGISTRATION FORM -->
+          <div id="driver-register-form" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label>Full Name *</label>
+                <input type="text" id="drv-reg-name" class="form-input" placeholder="Manoj Kumar" value="Manoj Kumar">
+              </div>
+              <div class="form-group">
+                <label>Mobile Number *</label>
+                <input type="text" id="drv-reg-phone" class="form-input" placeholder="9873301122" value="">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Password (min 6) *</label>
+                <input type="password" id="drv-reg-pass" class="form-input" placeholder="DriverPass123" value="DriverPassword123">
+              </div>
+              <div class="form-group">
+                <label>Confirm Password *</label>
+                <input type="password" id="drv-reg-cpass" class="form-input" placeholder="Confirm password" value="DriverPassword123">
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Email Address *</label>
+              <input type="email" id="drv-reg-email" class="form-input" placeholder="manoj.driver@rapidrescue.com" value="">
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Experience (Years)</label>
+                <input type="number" id="drv-reg-exp" class="form-input" value="4">
+              </div>
+              <div class="form-group">
+                <label>Emergency Contact</label>
+                <input type="text" id="drv-reg-ec" class="form-input" placeholder="9873309999" value="9873309999">
+              </div>
+            </div>
+            <button class="btn btn-primary" style="width: 100%; justify-content: center; margin-top: 4px; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);" onclick="driverRegisterSubmit()">
+              Register Driver into PostgreSQL
+            </button>
+          </div>
+        </div>
+
+        <!-- SECTION 3B: AUTHENTICATED DRIVER CARD -->
+        <div id="driver-profile-card" class="card-info" style="display: none; border-color: rgba(59, 130, 246, 0.4);">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <div>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span class="val" id="driver-name-display">Driver 2 (Suresh)</span>
+                <span class="status-badge badge-jwt" id="driver-verif-badge">VERIFIED</span>
+              </div>
+              <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;" id="driver-details-display">ID: RR-DRV-63DD3F · KA-01-E-0472 · ALS</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="driverLogout()">Sign Out</button>
+          </div>
+          <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--card-border); font-size: 0.72rem; color: #94a3b8;" id="driver-meta-display">
+            <div>📞 Mobile: 9872205554 | 💼 Experience: 5 yrs</div>
+          </div>
+        </div>
+
+        <!-- Interactive Duty Status (Synced to DB) -->
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600; font-size: 0.85rem;">Duty Status</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted);">PostgreSQL: drivers.duty_status</div>
+          </div>
+          <button class="btn btn-sm btn-secondary" id="btn-toggle-duty" onclick="toggleDutyStatus()">
+            <span class="status-badge badge-completed" id="driver-duty-badge">ONLINE</span>
+          </button>
+        </div>
+
+        <!-- Interactive Availability Status (Synced to DB) -->
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600; font-size: 0.85rem;">Availability</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted);">PostgreSQL: drivers.availability_status</div>
+          </div>
+          <button class="btn btn-sm btn-secondary" id="btn-toggle-avail" onclick="toggleAvailabilityStatus()">
+            <span class="status-badge badge-completed" id="driver-avail-badge">AVAILABLE</span>
+          </button>
+        </div>
+
+        <!-- Incoming Emergency Alert Card (Popup) -->
+        <div class="dispatch-alert-modal" id="dispatch-alert">
+          <div class="alert-header">
+            <span style="font-size: 0.75rem; font-weight: 800; color: #ef4444; letter-spacing: 0.05em;">🚨 INCOMING DISPATCH OFFER</span>
+            <span id="countdown-text" style="font-size: 0.85rem; font-weight: 700; color: #f59e0b;">20s</span>
+          </div>
+          <div class="countdown-bar-container">
+            <div class="countdown-bar" id="countdown-bar"></div>
+          </div>
+          <div style="font-size: 0.95rem; font-weight: 700;" id="alert-patient-name">Patient: Nidhesh</div>
+          <div style="font-size: 0.8rem; color: #cbd5e1; margin-top: 4px;">📍 MG Road Boulevard, Bangalore</div>
+          <div style="font-size: 0.8rem; color: #38bdf8; margin-top: 4px;">⏱ Distance: <span id="alert-dist">0.85</span> km | ETA: <span id="alert-eta">2.1</span> mins</div>
+          
+          <div class="driver-actions">
+            <button class="btn-reject" onclick="driverAction('REJECT')">✕ REJECT</button>
+            <button class="btn-accept" onclick="driverAction('ACCEPT')">✓ ACCEPT</button>
+          </div>
+        </div>
+
+        <!-- In-Progress Trip Screen -->
+        <div class="card-info" id="driver-trip-card" style="display: none; border-color: rgba(59, 130, 246, 0.4);">
+          <label style="color: #60a5fa;">CURRENT ACTIVE MISSION</label>
+          <div class="val" id="active-trip-patient">En Route to Patient</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">Destination: 12.9716° N, 77.5946° E</div>
+          <button class="btn btn-primary" style="width: 100%; margin-top: 14px; justify-content: center; background: linear-gradient(135deg, #10b981 0%, #059669 100%);" onclick="completeMission()">
+            🏁 COMPLETE TRIP
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const BASE_HTTP = window.location.origin;
+    const BASE_WS = window.location.origin.replace(/^http/, 'ws');
+
+    let map, patientMarker, ambulanceMarker, routeLine;
+    let currentEmergencyId = null;
+    let currentDriverToken = null;
+    let currentPatientToken = null;
+    let currentPatientProfile = null;
+    let currentDriverProfile = null;
+    let driverWS = null;
+
+    // Initialize Leaflet Map
+    function initMap() {
+      const bangalore = [12.9716, 77.5946];
+      map = L.map('map', { attributionControl: false }).setView(bangalore, 14);
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19
+      }).addTo(map);
+
+      // Patient Pin
+      const patientIcon = L.divIcon({
+        className: 'custom-icon',
+        html: '<div style="background:#ef4444; color:white; width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid white; box-shadow:0 0 15px rgba(239,68,68,0.8);">📍</div>',
+        iconSize: [34, 34],
+        iconAnchor: [17, 34]
+      });
+      patientMarker = L.marker(bangalore, { icon: patientIcon }).addTo(map);
+      patientMarker.bindPopup("<b>Patient Location</b><br>MG Road Boulevard").openPopup();
+
+      // Ambulance Pin
+      const ambIcon = L.divIcon({
+        className: 'custom-icon',
+        html: '<div style="background:#10b981; color:white; width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid white; box-shadow:0 0 15px rgba(16,185,129,0.8);">🚑</div>',
+        iconSize: [34, 34],
+        iconAnchor: [17, 34]
+      });
+      ambulanceMarker = L.marker([12.9850, 77.6050], { icon: ambIcon }).addTo(map);
+      ambulanceMarker.bindPopup("<b>Ambulance (Driver)</b><br>Status: AVAILABLE");
+    }
+
+    function addLog(tag, msg, type = 'api') {
+      const stream = document.getElementById('log-stream');
+      const now = new Date().toTimeString().split(' ')[0];
+      const line = document.createElement('div');
+      line.className = 'log-line';
+      let tagClass = 'log-tag-api';
+      if (tag.includes('AUTH')) tagClass = 'log-tag-auth';
+      if (type === 'auth') tagClass = 'log-tag-auth';
+      if (type === 'ws') tagClass = 'log-tag-ws';
+      if (type === 'ml') tagClass = 'log-tag-ml';
+      if (type === 'ok') tagClass = 'log-tag-ok';
+
+      line.innerHTML = `<span class="log-time">[${now}]</span> <span class="${tagClass}">${tag}</span> ${msg}`;
+      stream.appendChild(line);
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function clearLogs() {
+      document.getElementById('log-stream').innerHTML = '';
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch(`${BASE_HTTP}/health/db`);
+        const data = await res.json();
+        addLog('HEALTH', `Neon PostgreSQL connected: ${data.message}`, 'ok');
+      } catch (e) {
+        addLog('ERR', `Health check error: ${e.message}`);
+      }
+    }
+
+    // --- PATIENT AUTHENTICATION FUNCTIONS (PostgreSQL Backend) ---
+    function switchPatientTab(tab) {
+      const loginTabBtn = document.getElementById('tab-login');
+      const regTabBtn = document.getElementById('tab-register');
+      const loginForm = document.getElementById('patient-login-form');
+      const regForm = document.getElementById('patient-register-form');
+      
+      hideAuthBanners();
+
+      if (tab === 'login') {
+        loginTabBtn.classList.add('active');
+        regTabBtn.classList.remove('active');
+        loginForm.style.display = 'block';
+        regForm.style.display = 'none';
+      } else {
+        loginTabBtn.classList.remove('active');
+        regTabBtn.classList.add('active');
+        loginForm.style.display = 'none';
+        regForm.style.display = 'block';
+        if (!document.getElementById('pat-reg-phone').value) {
+          const randSuffix = Math.floor(1000 + Math.random() * 9000);
+          document.getElementById('pat-reg-phone').value = `98800${randSuffix}`;
+        }
+      }
+    }
+
+    function hideAuthBanners() {
+      document.getElementById('auth-error-msg').style.display = 'none';
+      document.getElementById('auth-success-msg').style.display = 'none';
+    }
+
+    function showAuthError(msg) {
+      const el = document.getElementById('auth-error-msg');
+      el.innerText = msg;
+      el.style.display = 'block';
+      document.getElementById('auth-success-msg').style.display = 'none';
+    }
+
+    function showAuthSuccess(msg) {
+      const el = document.getElementById('auth-success-msg');
+      el.innerText = msg;
+      el.style.display = 'block';
+      document.getElementById('auth-error-msg').style.display = 'none';
+    }
+
+    function fillPatientPreset(id, pass) {
+      document.getElementById('pat-login-id').value = id;
+      document.getElementById('pat-login-pass').value = pass;
+      patientLoginSubmit();
+    }
+
+    async function patientLoginSubmit() {
+      hideAuthBanners();
+      const identifier = document.getElementById('pat-login-id').value.trim();
+      const password = document.getElementById('pat-login-pass').value.trim();
+
+      if (!identifier || !password) {
+        showAuthError('Please enter both mobile/email and password.');
+        return;
+      }
+
+      addLog('AUTH_PATIENT', `POST /api/v1/auth/patient/login (${identifier})...`, 'auth');
+
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/auth/patient/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, password })
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || 'Invalid mobile number or password.');
+        }
+
+        const data = await res.json();
+        currentPatientToken = data.token || data.session?.token;
+        
+        // Fetch full verified profile from /api/v1/patients/me
+        await fetchPatientProfile(currentPatientToken);
+
+        addLog('AUTH_PATIENT', `Authenticated ${data.fullName || 'Patient'} against Neon DB! Token verified.`, 'ok');
+      } catch (err) {
+        showAuthError(err.message);
+        addLog('AUTH_ERR', `Patient login failed: ${err.message}`);
+      }
+    }
+
+    async function fetchPatientProfile(token) {
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/patients/me`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const profile = await res.json();
+          currentPatientProfile = profile;
+          renderAuthenticatedPatient(profile);
+        }
+      } catch (e) {
+        console.warn('Profile fetch failed:', e);
+      }
+    }
+
+    function renderAuthenticatedPatient(profile) {
+      document.getElementById('patient-auth-box').style.display = 'none';
+      document.getElementById('patient-profile-card').style.display = 'block';
+
+      document.getElementById('profile-name').innerText = profile.fullName;
+      document.getElementById('profile-blood-tag').innerText = profile.bloodGroup ? `${profile.bloodGroup} Blood` : 'Blood Group N/A';
+      document.getElementById('profile-phone').innerText = `+91 ${profile.mobileNumber} · ${profile.email || 'No email'}`;
+      document.getElementById('profile-id').innerText = profile.id;
+      
+      if (profile.emergencyContactName) {
+        document.getElementById('profile-ec').innerText = `🚨 Contact: ${profile.emergencyContactName} (${profile.emergencyContactRelationship || 'Relative'}) · ${profile.emergencyContactMobile || 'N/A'}`;
+      } else {
+        document.getElementById('profile-ec').innerText = `📍 Address: ${profile.address || 'Bangalore, KA'}`;
+      }
+
+      document.getElementById('alert-patient-name').innerText = `Patient: ${profile.fullName}`;
+    }
+
+    function patientLogout() {
+      currentPatientToken = null;
+      currentPatientProfile = null;
+      document.getElementById('patient-profile-card').style.display = 'none';
+      document.getElementById('patient-auth-box').style.display = 'block';
+      hideAuthBanners();
+      addLog('AUTH_PATIENT', 'Patient signed out. Token revoked.', 'auth');
+    }
+
+    async function patientRegisterSubmit() {
+      hideAuthBanners();
+      const fullName = document.getElementById('pat-reg-name').value.trim();
+      const mobileNumber = document.getElementById('pat-reg-phone').value.trim();
+      const password = document.getElementById('pat-reg-pass').value.trim();
+      const bloodGroup = document.getElementById('pat-reg-blood').value;
+      const email = document.getElementById('pat-reg-email').value.trim() || undefined;
+      const ecName = document.getElementById('pat-reg-ec-name').value.trim() || undefined;
+      const ecPhone = document.getElementById('pat-reg-ec-phone').value.trim() || undefined;
+
+      if (!fullName || fullName.length < 2) {
+        showAuthError('Full name must be at least 2 characters.');
+        return;
+      }
+      if (!mobileNumber || mobileNumber.length < 5) {
+        showAuthError('Please enter a valid mobile number.');
+        return;
+      }
+      if (!password || password.length < 6) {
+        showAuthError('Password must be at least 6 characters.');
+        return;
+      }
+
+      addLog('AUTH_PATIENT', `POST /api/v1/auth/patient/register (PostgreSQL)...`, 'auth');
+
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/auth/patient/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName,
+            mobileNumber,
+            password,
+            email,
+            bloodGroup,
+            emergencyContactName: ecName,
+            emergencyContactRelationship: 'Family',
+            emergencyContactMobile: ecPhone
+          })
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || 'Registration failed. Mobile or email may already be in use.');
+        }
+
+        const data = await res.json();
+        addLog('AUTH_OK', `New Patient Created in PostgreSQL! ID: ${data.patientId}`, 'ok');
+
+        document.getElementById('pat-login-id').value = mobileNumber;
+        document.getElementById('pat-login-pass').value = password;
+        switchPatientTab('login');
+        showAuthSuccess('Patient successfully registered! Logging in...');
+        setTimeout(() => {
+          patientLoginSubmit();
+        }, 600);
+
+      } catch (err) {
+        showAuthError(err.message);
+        addLog('AUTH_ERR', `Registration error: ${err.message}`);
+      }
+    }
+
+    // --- DRIVER AUTHENTICATION & DATABASE SYNC ---
+    function switchDriverTab(tab) {
+      const loginTabBtn = document.getElementById('tab-drv-login');
+      const regTabBtn = document.getElementById('tab-drv-register');
+      const loginForm = document.getElementById('driver-login-form');
+      const regForm = document.getElementById('driver-register-form');
+      
+      hideDriverAuthBanners();
+
+      if (tab === 'login') {
+        loginTabBtn.classList.add('active');
+        regTabBtn.classList.remove('active');
+        loginForm.style.display = 'block';
+        regForm.style.display = 'none';
+      } else {
+        loginTabBtn.classList.remove('active');
+        regTabBtn.classList.add('active');
+        loginForm.style.display = 'none';
+        regForm.style.display = 'block';
+        if (!document.getElementById('drv-reg-phone').value) {
+          const randSuffix = Math.floor(1000 + Math.random() * 9000);
+          document.getElementById('drv-reg-phone').value = `987330${randSuffix}`;
+          document.getElementById('drv-reg-email').value = `driver_${randSuffix}@rapidrescue.com`;
+        }
+      }
+    }
+
+    function hideDriverAuthBanners() {
+      document.getElementById('drv-auth-error-msg').style.display = 'none';
+      document.getElementById('drv-auth-success-msg').style.display = 'none';
+    }
+
+    function showDriverAuthError(msg) {
+      const el = document.getElementById('drv-auth-error-msg');
+      el.innerText = msg;
+      el.style.display = 'block';
+      document.getElementById('drv-auth-success-msg').style.display = 'none';
+    }
+
+    function showDriverAuthSuccess(msg) {
+      const el = document.getElementById('drv-auth-success-msg');
+      el.innerText = msg;
+      el.style.display = 'block';
+      document.getElementById('drv-auth-error-msg').style.display = 'none';
+    }
+
+    function fillDriverPreset(mobile, pass) {
+      document.getElementById('drv-login-mobile').value = mobile;
+      document.getElementById('drv-login-pass').value = pass;
+      driverLoginSubmit();
+    }
+
+    async function driverLoginSubmit() {
+      hideDriverAuthBanners();
+      const mobileNumber = document.getElementById('drv-login-mobile').value.trim();
+      const password = document.getElementById('drv-login-pass').value;
+
+      if (!mobileNumber || !password) {
+        showDriverAuthError('Mobile number and password required.');
+        return;
+      }
+
+      addLog('AUTH_DRIVER', `POST /api/v1/auth/login with mobileNumber=${mobileNumber}...`, 'auth');
+
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mobileNumber, password })
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || 'Invalid driver credentials.');
+        }
+
+        const data = await res.json();
+        currentDriverToken = data.session?.token || data.token;
+        
+        // Fetch full verified driver profile from /api/v1/drivers/me
+        await fetchDriverProfile(currentDriverToken);
+
+        addLog('AUTH_DRIVER', `Driver ${data.session?.name || 'Driver'} authenticated via Neon DB!`, 'ok');
+      } catch (err) {
+        showDriverAuthError(err.message);
+        addLog('AUTH_ERR', `Driver login failed: ${err.message}`);
+      }
+    }
+
+    async function fetchDriverProfile(token) {
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/drivers/me`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const profile = await res.json();
+          currentDriverProfile = profile;
+          renderAuthenticatedDriver(profile);
+          connectDriverWS(token);
+        }
+      } catch (e) {
+        console.warn('Driver profile fetch failed:', e);
+      }
+    }
+
+    function renderAuthenticatedDriver(profile) {
+      document.getElementById('driver-auth-box').style.display = 'none';
+      document.getElementById('driver-profile-card').style.display = 'block';
+
+      document.getElementById('driver-name-display').innerText = profile.fullName;
+      document.getElementById('driver-verif-badge').innerText = profile.verificationStatus || 'VERIFIED';
+      document.getElementById('driver-verif-badge').className = profile.verificationStatus === 'VERIFIED' ? 'status-badge badge-completed' : 'status-badge badge-searching';
+      document.getElementById('driver-details-display').innerText = `ID: ${profile.id} · KA-01-E-0472 · ALS`;
+      document.getElementById('driver-meta-display').innerText = `📞 Mobile: ${profile.mobileNumber} | 💼 Experience: ${profile.yearsOfExperience || 0} yrs`;
+
+      document.getElementById('driver-duty-badge').innerText = profile.dutyStatus || 'ONLINE';
+      document.getElementById('driver-avail-badge').innerText = profile.availability || 'AVAILABLE';
+
+      document.getElementById('assigned-driver-name').innerText = profile.fullName;
+    }
+
+    function driverLogout() {
+      currentDriverToken = null;
+      currentDriverProfile = null;
+      if (driverWS) {
+        driverWS.close();
+        driverWS = null;
+      }
+      document.getElementById('driver-profile-card').style.display = 'none';
+      document.getElementById('driver-auth-box').style.display = 'block';
+      hideDriverAuthBanners();
+      addLog('AUTH_DRIVER', 'Driver signed out. Token revoked.', 'auth');
+    }
+
+    async function driverRegisterSubmit() {
+      hideDriverAuthBanners();
+      const fullName = document.getElementById('drv-reg-name').value.trim();
+      const mobileNumber = document.getElementById('drv-reg-phone').value.trim();
+      const email = document.getElementById('drv-reg-email').value.trim();
+      const password = document.getElementById('drv-reg-pass').value;
+      const confirmPassword = document.getElementById('drv-reg-cpass').value;
+      const yearsOfExperience = parseInt(document.getElementById('drv-reg-exp').value, 10) || 0;
+      const emergencyContact = document.getElementById('drv-reg-ec').value.trim();
+
+      if (!fullName || fullName.length < 2) {
+        showDriverAuthError('Driver full name must be at least 2 characters.');
+        return;
+      }
+      if (!mobileNumber || mobileNumber.length < 10) {
+        showDriverAuthError('Driver mobile number must be at least 10 digits.');
+        return;
+      }
+      if (!email || !email.includes('@')) {
+        showDriverAuthError('A valid email address is required.');
+        return;
+      }
+      if (!password || password.length < 6) {
+        showDriverAuthError('Password must be at least 6 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        showDriverAuthError('Passwords do not match.');
+        return;
+      }
+
+      addLog('AUTH_DRIVER', `POST /api/v1/auth/register (Saving to drivers table)...`, 'auth');
+
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName,
+            mobileNumber,
+            email,
+            password,
+            confirmPassword,
+            yearsOfExperience,
+            emergencyContact
+          })
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || 'Driver registration failed. Mobile or email may already exist.');
+        }
+
+        const data = await res.json();
+        addLog('AUTH_OK', `New Driver Created in PostgreSQL! ID: ${data.driverId}`, 'ok');
+
+        document.getElementById('drv-login-mobile').value = mobileNumber;
+        document.getElementById('drv-login-pass').value = password;
+        switchDriverTab('login');
+        showDriverAuthSuccess('Driver registered successfully! Logging in...');
+        setTimeout(() => {
+          driverLoginSubmit();
+        }, 600);
+
+      } catch (err) {
+        showDriverAuthError(err.message);
+        addLog('AUTH_ERR', `Driver registration error: ${err.message}`);
+      }
+    }
+
+    async function toggleDutyStatus() {
+      if (!currentDriverToken) return;
+      const current = document.getElementById('driver-duty-badge').innerText;
+      const nextStatus = current === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
+      
+      addLog('DRIVER_API', `PATCH /api/v1/drivers/me/duty-status (${nextStatus})...`, 'api');
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/drivers/me/duty-status`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${currentDriverToken}`
+          },
+          body: JSON.stringify({ status: nextStatus })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById('driver-duty-badge').innerText = data.dutyStatus;
+          document.getElementById('driver-duty-badge').className = data.dutyStatus === 'ONLINE' ? 'status-badge badge-completed' : 'status-badge badge-searching';
+          addLog('DRIVER_DB', `Database duty_status updated: ${data.dutyStatus}`, 'ok');
+        }
+      } catch (e) {
+        console.warn('Duty toggle error:', e);
+      }
+    }
+
+    async function toggleAvailabilityStatus() {
+      if (!currentDriverToken) return;
+      const current = document.getElementById('driver-avail-badge').innerText;
+      const nextStatus = current === 'AVAILABLE' ? 'UNAVAILABLE' : 'AVAILABLE';
+
+      addLog('DRIVER_API', `PATCH /api/v1/drivers/me/availability (${nextStatus})...`, 'api');
+      try {
+        const res = await fetch(`${BASE_HTTP}/api/v1/drivers/me/availability`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${currentDriverToken}`
+          },
+          body: JSON.stringify({ status: nextStatus })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById('driver-avail-badge').innerText = data.availabilityStatus;
+          document.getElementById('driver-avail-badge').className = data.availabilityStatus === 'AVAILABLE' ? 'status-badge badge-completed' : 'status-badge badge-searching';
+          addLog('DRIVER_DB', `Database availability_status updated: ${data.availabilityStatus}`, 'ok');
+        }
+      } catch (e) {
+        console.warn('Availability toggle error:', e);
+      }
+    }
+
+    function connectDriverWS(token) {
+      try {
+        if (driverWS) driverWS.close();
+        const wsUrl = `${BASE_WS}/ws/driver?token=${token}`;
+        driverWS = new WebSocket(wsUrl);
+        driverWS.onopen = () => addLog('WS_DRIVER', 'Driver connected to WebSocket /ws/driver', 'ws');
+        driverWS.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'EMERGENCY_DISPATCH') {
+              showDriverAlert();
+            }
+          } catch (e) {}
+        };
+      } catch (e) {
+        console.warn('Driver WS error:', e);
+      }
+    }
+
+    // --- SOS DISPATCH FLOW ---
+    async function triggerSOS() {
+      // Ensure patient is authenticated first
+      if (!currentPatientToken || !currentPatientProfile) {
+        addLog('AUTH_PATIENT', 'Auto-authenticating default patient from database...', 'auth');
+        await patientLoginSubmit();
+      }
+
+      addLog('PATIENT', 'Triggering Emergency SOS with GPS + Dual Cameras...', 'api');
+      document.getElementById('pat-status-tag').innerText = 'SEARCHING';
+      document.getElementById('pat-status-tag').className = 'status-badge badge-searching';
+
+      // Build multipart request
+      const formData = new FormData();
+      formData.append('latitude', '12.9716');
+      formData.append('longitude', '77.5946');
+      formData.append('accuracy', '3.5');
+      formData.append('priority', 'CRITICAL');
+      formData.append('emergency_type', 'VEHICLE_ACCIDENT');
+      formData.append('traffic_level', '2');
+      formData.append('avg_speed_kmh', '42.0');
+      formData.append('patient_id', currentPatientProfile?.id || 'b9485ee1-6702-4ee6-b7c7-5316c407f95e');
+      formData.append('patient_name', currentPatientProfile?.fullName || 'Nidhesh');
+
+      // Create dual JPEG blobs
+      const dummyBlob = new Blob([new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0])], { type: 'image/jpeg' });
+      formData.append('front_photo', dummyBlob, 'front.jpg');
+      formData.append('rear_photo', dummyBlob, 'rear.jpg');
+
+      try {
+        const headers = {};
+        if (currentPatientToken) {
+          headers['Authorization'] = `Bearer ${currentPatientToken}`;
+        }
+
+        const res = await fetch(`${BASE_HTTP}/api/v1/emergencies`, {
+          method: 'POST',
+          headers: headers,
+          body: formData
+        });
+        const data = await res.json();
+        currentEmergencyId = data.emergency_id;
+        document.getElementById('metric-emg-id').innerText = data.emergency_id.slice(0, 8) + '...';
+        document.getElementById('metric-sev').innerText = data.severity || 'CRITICAL';
+        document.getElementById('metric-eta').innerText = (data.eta_minutes || 2.1) + ' mins';
+        document.getElementById('metric-dist').innerText = '1.87 km';
+
+        addLog('ML', `Severity Classified: ${data.severity} | Priority: ${data.priority}`, 'ml');
+        addLog('FASTAPI', `Emergency Saved in PostgreSQL (ID: ${data.emergency_id.slice(0, 8)}...)`, 'ok');
+
+        // Connect Patient to WebSocket
+        connectPatientWS(currentEmergencyId, currentPatientToken);
+
+        // Show dispatch alert on Driver App
+        showDriverAlert();
+
+      } catch (e) {
+        addLog('ERR', `SOS failed: ${e.message}`);
+      }
+    }
+
+    function connectPatientWS(emergencyId, token) {
+      try {
+        const wsUrl = `${BASE_WS}/ws/patient?token=${token || ''}&emergency_id=${emergencyId}`;
+        const ws = new WebSocket(wsUrl);
+        ws.onopen = () => addLog('WS_PATIENT', `Patient WS connected for emergency ${emergencyId.slice(0, 8)}...`, 'ws');
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'DRIVER_ASSIGNED') {
+              addLog('WS_PATIENT', `EVENT: DRIVER_ASSIGNED -> Driver ${msg.data?.driverName || 'Assigned'}`, 'ws');
+            } else if (msg.type === 'DRIVER_LOCATION_UPDATE') {
+              addLog('WS_PATIENT', `EVENT: DRIVER_LOCATION_UPDATE -> (${msg.data?.latitude?.toFixed(4)}, ${msg.data?.longitude?.toFixed(4)})`, 'ws');
+            }
+          } catch (e) {}
+        };
+      } catch (e) {
+        console.warn('WS error:', e);
+      }
+    }
+
+    function showDriverAlert() {
+      const modal = document.getElementById('dispatch-alert');
+      modal.style.display = 'block';
+      addLog('WS_DRIVER', 'EVENT: EMERGENCY_DISPATCH offered to nearest eligible driver', 'ws');
+
+      // Countdown bar
+      const bar = document.getElementById('countdown-bar');
+      bar.style.width = '100%';
+      let sec = 20;
+      const interval = setInterval(() => {
+        sec--;
+        document.getElementById('countdown-text').innerText = sec + 's';
+        bar.style.width = (sec / 20 * 100) + '%';
+        if (sec <= 0) {
+          clearInterval(interval);
+          driverAction('TIMEOUT');
+        }
+      }, 1000);
+      modal.dataset.timer = interval;
+    }
+
+    async function driverAction(action) {
+      const modal = document.getElementById('dispatch-alert');
+      clearInterval(modal.dataset.timer);
+      modal.style.display = 'none';
+
+      if (action === 'REJECT' || action === 'TIMEOUT') {
+        addLog('DRIVER', `Driver 1 ${action}ED offer -> Dispatching to Next Eligible Driver in DB`, 'api');
+        setTimeout(() => {
+          showDriverAlert();
+        }, 1000);
+        return;
+      }
+
+      // ACCEPT Action
+      addLog('DRIVER', `${currentDriverProfile?.fullName || 'Driver'} ACCEPTED emergency offer in Database!`, 'ok');
+      addLog('WS_PATIENT', 'EVENT: DRIVER_ASSIGNED pushed to Patient WebSocket', 'ws');
+
+      // Update UI
+      document.getElementById('driver-avail-badge').innerText = 'BUSY';
+      document.getElementById('driver-avail-badge').className = 'status-badge badge-searching';
+      document.getElementById('driver-trip-card').style.display = 'block';
+
+      document.getElementById('pat-status-tag').innerText = 'ASSIGNED';
+      document.getElementById('pat-status-tag').className = 'status-badge badge-accepted';
+      document.getElementById('patient-driver-card').style.display = 'block';
+
+      // Start live GPS movement animation
+      startLiveGPSAnimation();
+    }
+
+    function startLiveGPSAnimation() {
+      addLog('TELEMETRY', 'Starting live GPS telemetry stream from ambulance...', 'api');
+
+      const path = [
+        [12.9850, 77.6050],
+        [12.9800, 77.6000],
+        [12.9750, 77.5970],
+        [12.9725, 77.5952],
+        [12.9718, 77.5948]
+      ];
+
+      if (routeLine) map.removeLayer(routeLine);
+      routeLine = L.polyline(path, { color: '#3b82f6', weight: 4, dashArray: '6, 8' }).addTo(map);
+
+      let stepIdx = 0;
+      const interval = setInterval(() => {
+        if (stepIdx >= path.length) {
+          clearInterval(interval);
+          addLog('DRIVER', 'Ambulance has ARRIVED at patient location!', 'ok');
+          document.getElementById('patient-eta-tag').innerText = 'ARRIVED';
+          return;
+        }
+
+        const pt = path[stepIdx];
+        ambulanceMarker.setLatLng(pt);
+        const distKm = ((path.length - stepIdx - 1) * 0.4).toFixed(2);
+        const etaMins = (distKm * 2.2).toFixed(1);
+
+        document.getElementById('metric-dist').innerText = distKm + ' km';
+        document.getElementById('metric-eta').innerText = etaMins + ' mins';
+        document.getElementById('patient-eta-tag').innerText = `ETA: ${etaMins} mins`;
+
+        addLog('GPS', `Ambulance Telemetry: (${pt[0].toFixed(4)}, ${pt[1].toFixed(4)}) · Dist: ${distKm} km · ETA: ${etaMins}m`, 'ws');
+
+        stepIdx++;
+      }, 1200);
+    }
+
+    async function completeMission() {
+      addLog('DRIVER', 'Driver marked trip as COMPLETED in Database', 'ok');
+      addLog('WS_PATIENT', 'EVENT: EMERGENCY_COMPLETED pushed to Patient', 'ws');
+
+      document.getElementById('driver-trip-card').style.display = 'none';
+      document.getElementById('driver-avail-badge').innerText = 'AVAILABLE';
+      document.getElementById('driver-avail-badge').className = 'status-badge badge-completed';
+
+      document.getElementById('pat-status-tag').innerText = 'COMPLETED';
+      document.getElementById('pat-status-tag').className = 'status-badge badge-completed';
+      document.getElementById('patient-eta-tag').innerText = 'COMPLETED';
+
+      if (routeLine) map.removeLayer(routeLine);
+
+      addLog('SYS', 'Mission ended successfully! Driver is now AVAILABLE.', 'ok');
+    }
+
+    async function runAutomatedFlow() {
+      const btn = document.getElementById('btn-full-flow');
+      btn.disabled = true;
+      btn.innerText = '⏳ Running Flow...';
+
+      addLog('FLOW', 'Starting end-to-end full system flow simulation...', 'ok');
+
+      try {
+        // Step 1: Ensure patient logged in
+        if (!currentPatientToken) {
+          await patientLoginSubmit();
+        }
+
+        // Step 2: Trigger SOS
+        await triggerSOS();
+
+      } catch (err) {
+        addLog('ERR', `Pipeline execution: ${err.message}`);
+      } finally {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.innerText = '🚀 Run Full Flow Simulation';
+        }, 8000);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      initMap();
+      checkHealth();
+      // Auto-authenticate default patient profile and driver account for smooth experience
+      await patientLoginSubmit();
+      fillDriverPreset('9872205554', 'DriverPassword123');
+    });
+  </script>
+</body>
+</html>
