@@ -13,7 +13,6 @@ import { Colors, Typography, Spacing } from '../../src/theme';
 import { Button, Card, Badge, ScreenWrapper, InputField } from '../../src/components';
 import { useAuth } from '../../src/context';
 import { isValidMobile, isNonEmpty } from '../../src/utils';
-import { MOCK_DRIVER_CREDENTIALS } from '../../src/services';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -80,38 +79,7 @@ export default function LoginScreen() {
     }
   };
 
-  const handleFillMockCredentials = () => {
-    setMobileNumber(MOCK_DRIVER_CREDENTIALS.mobileNumber);
-    setPassword(MOCK_DRIVER_CREDENTIALS.password);
-    setMobileError(null);
-    setPasswordError(null);
-    clearError();
-  };
-
-  const handleFillDriver2Credentials = () => {
-    setMobileNumber('9872205554');
-    setPassword('DriverPassword123');
-    setMobileError(null);
-    setPasswordError(null);
-    clearError();
-  };
-
-  const handleFillDriver1Credentials = () => {
-    setMobileNumber('9871105554');
-    setPassword('DriverPassword123');
-    setMobileError(null);
-    setPasswordError(null);
-    clearError();
-  };
-
-  const handleFillAdminCredentials = () => {
-    setMobileNumber('9999999999');
-    setPassword('Admin@123');
-    setMobileError(null);
-    setPasswordError(null);
-    clearError();
-  };
-
+ 
   return (
     <ScreenWrapper>
       <KeyboardAvoidingView
@@ -201,72 +169,9 @@ export default function LoginScreen() {
           <Card style={styles.mockCard}>
             <View style={styles.mockHeader}>
               <Badge label="DATABASE DRIVER 2 (SURESH - ONLINE)" variant="success" />
-              <Pressable
-                onPress={handleFillDriver2Credentials}
-                style={styles.autoFillBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Quick fill driver 2 credentials"
-              >
-                <Text style={styles.autoFillBtnText}>Auto-Fill</Text>
-              </Pressable>
-            </View>
+                          </View>
             <Text style={styles.mockDetails}>Mobile: 9872205554 · KA-01-E-0472</Text>
             <Text style={styles.mockDetails}>Password: DriverPassword123</Text>
-          </Card>
-
-          {/* Verified PostgreSQL Driver 1 Preset */}
-          <Card style={styles.mockCard}>
-            <View style={styles.mockHeader}>
-              <Badge label="DATABASE DRIVER 1 (RAMESH - ONLINE)" variant="success" />
-              <Pressable
-                onPress={handleFillDriver1Credentials}
-                style={styles.autoFillBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Quick fill driver 1 credentials"
-              >
-                <Text style={styles.autoFillBtnText}>Auto-Fill</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.mockDetails}>Mobile: 9871105554 · KA-01-E-0471</Text>
-            <Text style={styles.mockDetails}>Password: DriverPassword123</Text>
-          </Card>
-
-          {/* Dev Test Credentials Helper Box */}
-          <Card style={styles.mockCard}>
-            <View style={styles.mockHeader}>
-              <Badge label="TEST DRIVER (POSTGRESQL)" variant="warning" />
-              <Pressable
-                onPress={handleFillMockCredentials}
-                style={styles.autoFillBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Quick fill mock credentials"
-              >
-                <Text style={styles.autoFillBtnText}>Auto-Fill</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.mockDetails}>
-              Mobile: {MOCK_DRIVER_CREDENTIALS.mobileNumber}
-            </Text>
-            <Text style={styles.mockDetails}>
-              Password: {MOCK_DRIVER_CREDENTIALS.password}
-            </Text>
-          </Card>
-
-          {/* Admin Verification Portal Helper Box */}
-          <Card style={styles.mockCard}>
-            <View style={styles.mockHeader}>
-              <Badge label="ADMIN VERIFICATION PORTAL" variant="info" />
-              <Pressable
-                onPress={handleFillAdminCredentials}
-                style={styles.autoFillBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Quick fill admin credentials"
-              >
-                <Text style={styles.autoFillBtnText}>Auto-Fill</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.mockDetails}>Mobile: 9999999999</Text>
-            <Text style={styles.mockDetails}>Password: Admin@123</Text>
           </Card>
 
           {/* Registration Navigation */}

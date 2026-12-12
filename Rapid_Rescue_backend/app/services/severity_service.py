@@ -160,7 +160,3 @@ class SeverityService:
         except Exception as e:
             logger.error(f"Severity safe prediction failed: {e}")
             return None
-
-
-# Pre-load on import/init
-SeverityService.load_model()

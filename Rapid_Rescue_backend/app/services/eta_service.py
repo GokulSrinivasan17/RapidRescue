@@ -131,7 +131,3 @@ class ETAService:
         except Exception as e:
             logger.error(f"ETA safe prediction failed: {e}")
             return None
-
-
-# Pre-load on import/init
-ETAService.load_model()
