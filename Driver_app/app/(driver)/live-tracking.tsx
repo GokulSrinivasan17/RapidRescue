@@ -41,16 +41,34 @@ export default function LiveTrackingScreen() {
   const [trafficDelay, setTrafficDelay] = useState<number>(0);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
 
-  // If no active emergency, provide fallback demonstration data or redirect option
+  // If no active emergency in production, render an empty state rather than demo data
   const hasActiveMission = Boolean(currentRequest);
 
-  // Fallback coordinates (Central Bangalore Medical Sector)
-  const defaultDriverLat = currentLocation?.latitude || 12.9716;
-  const defaultDriverLng = currentLocation?.longitude || 77.5946;
+  if (!hasActiveMission && !__DEV__) {
+    return (
+      <ScreenWrapper>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+          <Text style={styles.screenTitle}>No Active Emergency</Text>
+          <Text style={[styles.screenSubtitle, { textAlign: 'center', marginTop: 8, marginBottom: 20 }]}>
+            You do not currently have an accepted emergency assignment.
+          </Text>
+          <Button
+            title="Return to Dashboard"
+            variant="primary"
+            onPress={() => router.replace('/(driver)/dashboard')}
+          />
+        </View>
+      </ScreenWrapper>
+    );
+  }
+
+  // Real GPS coordinates (dev mode retains fallback only if GPS has not locked yet)
+  const defaultDriverLat = currentLocation?.latitude ?? (__DEV__ ? 12.9716 : 0);
+  const defaultDriverLng = currentLocation?.longitude ?? (__DEV__ ? 77.5946 : 0);
   const defaultPatientLat =
-    patientLocation?.latitude || currentRequest?.pickupLatitude || 12.9815;
+    patientLocation?.latitude ?? currentRequest?.pickupLatitude ?? (__DEV__ ? 12.9815 : 0);
   const defaultPatientLng =
-    patientLocation?.longitude || currentRequest?.pickupLongitude || 77.6045;
+    patientLocation?.longitude ?? currentRequest?.pickupLongitude ?? (__DEV__ ? 77.6045 : 0);
 
   const [simulatedPatientLat, setSimulatedPatientLat] = useState<number>(defaultPatientLat);
   const [simulatedPatientLng, setSimulatedPatientLng] = useState<number>(defaultPatientLng);
@@ -216,22 +234,34 @@ export default function LiveTrackingScreen() {
         <LiveTrackingMapView
           driverLat={defaultDriverLat}
           driverLng={defaultDriverLng}
-          driverHeading={currentLocation?.heading ?? 55}
-          driverSpeed={progress >= 98 ? 0 : (currentLocation?.speed ? Math.round(currentLocation.speed * 3.6) : 48)}
+          driverHeading={currentLocation?.heading ?? 0}
+          driverSpeed={
+            progress >= 98
+              ? 0
+              : currentLocation?.speed
+              ? Math.round(currentLocation.speed * 3.6)
+              : __DEV__
+              ? 48
+              : 0
+          }
           patientLat={simulatedPatientLat}
           patientLng={simulatedPatientLng}
           patientName={patientName}
           patientAddress={patientAddress}
           emergencyType={emergencyType}
           priority={priority}
-          routeProgress={progress}
+          routeProgress={__DEV__ ? progress : 0}
           etaMinutes={baseEta}
           distanceKm={baseDistance}
-          onSimulateStep={handleSimulateStep}
-          onSimulateArrival={handleSimulateArrival}
-          onSimulatePatientShift={handleSimulatePatientShift}
-          onSimulateTraffic={handleSimulateTraffic}
-          onResetRoute={handleResetRoute}
+          {...(__DEV__
+            ? {
+                onSimulateStep: handleSimulateStep,
+                onSimulateArrival: handleSimulateArrival,
+                onSimulatePatientShift: handleSimulatePatientShift,
+                onSimulateTraffic: handleSimulateTraffic,
+                onResetRoute: handleResetRoute,
+              }
+            : {})}
         />
 
         {/* Patient Information & Quick Call Card */}
