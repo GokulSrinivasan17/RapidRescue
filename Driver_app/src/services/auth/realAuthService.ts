@@ -163,19 +163,129 @@ function parseAuthSession(
 
 import { driverService } from '../driver/driverService';
 
+/**
+ * Safely decodes a JWT payload without verifying signature (client-side claim inspection only).
+ * Used for role-aware session restoration so Admin tokens are not sent to Driver endpoints.
+ */
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || !parts[1]) {
+      return null;
+    }
+    const base64Url = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padLength = (4 - (base64Url.length % 4)) % 4;
+    const base64 = base64Url + '='.repeat(padLength);
+    if (typeof atob !== 'function') {
+      return null;
+    }
+    const jsonStr = atob(base64);
+    const parsed = JSON.parse(jsonStr);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+interface BackendAdminProfilePayload {
+  adminId?: string;
+  fullName?: string;
+  email?: string;
+  mobileNumber?: string;
+  role?: string;
+  isActive?: boolean;
+  createdAt?: string;
+}
 
 export class RealAuthService implements IAuthService {
   private currentActiveSession: AuthSession | null = null;
 
   /**
-   * Driver / Admin Login via POST /api/v1/auth/login or Dedicated Admin Credentials
+   * Unified Admin + Driver Login:
+   * 1. Attempt Admin authentication via POST /api/v1/auth/admin/login.
+   * 2. If Admin login returns HTTP 401 (or 403/404), fall back to Driver login via POST /api/v1/auth/login.
+   * 3. Store JWT securely and hydrate role-appropriate session.
    */
   async login(credentials: LoginCredentials): Promise<AuthResponse> {
     const cleanMobile = credentials.mobileNumber.trim();
     const cleanPassword = credentials.password;
-    const normalizedMobile = cleanMobile.replace(/\s+/g, '').replace(/[-+]/g, '');
 
+    // Step 1: Attempt Admin authentication first
+    try {
+      const adminResp = await apiClient.post<RawAuthResponsePayload & BackendAdminProfilePayload>(
+        '/api/v1/auth/admin/login',
+        {
+          identifier: cleanMobile,
+          password: cleanPassword,
+        },
+        {
+          requiresAuth: false,
+        }
+      );
 
+      const adminData = adminResp.data;
+      const adminToken =
+        typeof adminData?.token === 'string' && adminData.token.trim()
+          ? adminData.token.trim()
+          : null;
+
+      if (!adminToken) {
+        return {
+          success: false,
+          error: 'Admin authentication succeeded on backend but no valid session token was provided.',
+        };
+      }
+
+      const adminId = String(adminData.adminId || 'ADM-1001').trim();
+      const fullName = String(adminData.fullName || adminData.name || 'System Administrator').trim();
+      const adminSession: AdminSession = {
+        role: 'ADMIN',
+        userId: adminId,
+        adminId,
+        name: fullName,
+        displayName: fullName.split(' ')[0] || 'Admin',
+        mobileNumber: cleanMobile,
+        token: adminToken,
+        createdAt: String(adminData.createdAt || new Date().toISOString()),
+        isMockSession: false,
+      };
+
+      await tokenStorage.setToken(adminToken);
+      this.currentActiveSession = adminSession;
+
+      return {
+        success: true,
+        session: adminSession,
+        message: 'Admin login successful.',
+      };
+    } catch (adminErr: unknown) {
+      if (isApiError(adminErr)) {
+        // 401/403/404 from admin login means identifier/password is not an active Admin — proceed to Driver login
+        if (adminErr.status !== 401 && adminErr.status !== 403 && adminErr.status !== 404) {
+          if (adminErr.code === 'TIMEOUT_ERROR' || adminErr.status === 408) {
+            return {
+              success: false,
+              error: 'Authentication request timed out. Please check your network and retry.',
+            };
+          }
+          if (adminErr.code === 'NETWORK_ERROR' || adminErr.status === 0) {
+            const backendUrl = getBaseUrl();
+            return {
+              success: false,
+              error: `Unable to connect to dispatch server (${backendUrl}). Please verify the server is running and reachable.`,
+            };
+          }
+          if (adminErr.status >= 500) {
+            return {
+              success: false,
+              error: `Dispatch server unavailable (HTTP ${adminErr.status}). Please try again shortly.`,
+            };
+          }
+        }
+      }
+    }
+
+    // Step 2: Attempt Driver authentication via POST /api/v1/auth/login
     try {
       const response = await apiClient.post<RawAuthResponsePayload>(
         '/api/v1/auth/login',
@@ -463,7 +573,8 @@ export class RealAuthService implements IAuthService {
   }
 
   /**
-   * Retrieves active session or attempts to rehydrate via GET /api/v1/drivers/me
+   * Role-aware session restoration via GET /api/v1/admin/me (for ADMIN) or GET /api/v1/drivers/me (for DRIVER).
+   * Never clears a valid token merely because it belongs to the other role.
    */
   async getCurrentSession(): Promise<AuthSession | null> {
     if (this.currentActiveSession) {
@@ -475,7 +586,38 @@ export class RealAuthService implements IAuthService {
       return null;
     }
 
-    // Attempt session rehydration with active token
+    const claims = decodeJwtPayload(token);
+    const tokenRole = String(claims?.role || '').toUpperCase().trim();
+
+    if (tokenRole === 'ADMIN') {
+      try {
+        const adminResp = await apiClient.get<BackendAdminProfilePayload>('/api/v1/admin/me');
+        const profile = adminResp.data || {};
+        const adminId = String(profile.adminId || claims?.admin_id || 'ADM-1001');
+        const fullName = String(profile.fullName || 'System Administrator');
+        const adminSession: AdminSession = {
+          role: 'ADMIN',
+          userId: adminId,
+          adminId,
+          name: fullName,
+          displayName: fullName.split(' ')[0] || 'Admin',
+          mobileNumber: String(profile.mobileNumber || ''),
+          token,
+          createdAt: new Date().toISOString(),
+          isMockSession: false,
+        };
+        this.currentActiveSession = adminSession;
+        return this.currentActiveSession;
+      } catch (err: unknown) {
+        if (isApiError(err) && err.status === 401) {
+          await tokenStorage.clearToken();
+          this.currentActiveSession = null;
+        }
+        return null;
+      }
+    }
+
+    // Default to DRIVER session rehydration
     try {
       const profile = await driverService.getProfile();
       const driverSession: DriverSession = {
@@ -502,7 +644,7 @@ export class RealAuthService implements IAuthService {
       this.currentActiveSession = driverSession;
       return this.currentActiveSession;
     } catch (err: unknown) {
-      // If 401 Unauthorized, token has expired on backend
+      // Only clear token on 401 Unauthorized (expired/invalid), never on 403 role mismatch or transient network error
       if (isApiError(err) && err.status === 401) {
         await tokenStorage.clearToken();
         this.currentActiveSession = null;

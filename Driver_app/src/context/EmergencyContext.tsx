@@ -190,7 +190,7 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
    * Disconnects when driver goes OFFLINE.
    */
   useEffect(() => {
-    if (verificationStatus === 'VERIFIED' && dutyStatus === 'ONLINE') {
+    if (session?.role === 'DRIVER' && verificationStatus === 'VERIFIED' && dutyStatus === 'ONLINE') {
       realtimeService.connect(session?.token);
     } else {
       realtimeService.disconnect();
@@ -199,7 +199,7 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => {
       realtimeService.disconnect();
     };
-  }, [verificationStatus, dutyStatus, session?.token]);
+  }, [session?.role, verificationStatus, dutyStatus, session?.token]);
 
   /**
    * Rehydrate active assigned emergency from database on session mount

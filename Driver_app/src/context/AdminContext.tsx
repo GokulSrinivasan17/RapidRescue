@@ -42,6 +42,10 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSession(authSession as AdminSession);
         return;
       }
+      if (authSession?.role === 'DRIVER') {
+        setSession(null);
+        return;
+      }
       const existing = await adminAuthService.getCurrentSession();
       if (existing) {
         setSession(existing);
