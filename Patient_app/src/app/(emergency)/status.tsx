@@ -44,6 +44,7 @@ import { webSocketService } from '@/services/websocket.service';
 import { storageService, STORAGE_KEYS } from '@/services/storage.service';
 import { PulseDot } from '@/components/common/PulseDot';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { PatientLiveMapView } from '@/components/emergency/PatientLiveMapView';
 import {
   EmergencyCaptureData,
   EmergencyRecord,
@@ -92,6 +93,13 @@ export default function EmergencyStatusScreen() {
   } | null>(null);
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
+  const [driverLocation, setDriverLocation] = useState<{
+    latitude: number;
+    longitude: number;
+    speedMps?: number;
+    headingDegrees?: number;
+    recordedAt?: string;
+  } | null>(null);
   const [lifecycleStatus, setLifecycleStatus] = useState<
     'SEARCHING' | 'DRIVER_ASSIGNED' | 'EN_ROUTE' | 'COMPLETED' | 'CANCELLED'
   >('SEARCHING');
@@ -125,16 +133,25 @@ export default function EmergencyStatusScreen() {
     if (dispatchAttempted.current || !isMounted.current) return;
     dispatchAttempted.current = true;
 
+    if (!effectiveLocation) {
+      setDispatchStatus('failed');
+      setDispatchErrorMessage(
+        locationErrorMessage ||
+          'Unable to acquire your real GPS location. Please enable Location Services and tap Retry.'
+      );
+      return;
+    }
+
     setDispatchStatus('sending');
     setDispatchErrorMessage(null);
 
     const emergencyData: EmergencyCaptureData = {
       frontPhotoUri: frontPhotoUri ?? '',
       rearPhotoUri: rearPhotoUri ?? '',
-      latitude: effectiveLocation?.latitude ?? 13.0827,
-      longitude: effectiveLocation?.longitude ?? 80.2707,
-      accuracy: effectiveLocation?.accuracy ?? null,
-      timestamp: effectiveLocation?.timestamp
+      latitude: effectiveLocation.latitude,
+      longitude: effectiveLocation.longitude,
+      accuracy: effectiveLocation.accuracy ?? null,
+      timestamp: effectiveLocation.timestamp
         ? new Date(effectiveLocation.timestamp).toISOString()
         : new Date().toISOString(),
       address: effectiveAddress?.formattedAddress,
@@ -151,7 +168,7 @@ export default function EmergencyStatusScreen() {
       setDispatchStatus('failed');
       setDispatchErrorMessage(outcome.error ?? 'Emergency dispatch failed. Please retry.');
     }
-  }, [frontPhotoUri, rearPhotoUri, effectiveLocation, effectiveAddress]);
+  }, [frontPhotoUri, rearPhotoUri, effectiveLocation, effectiveAddress, locationErrorMessage]);
 
   useEffect(() => {
     if (locationResolved && !dispatchAttempted.current) {
@@ -184,8 +201,21 @@ export default function EmergencyStatusScreen() {
 
       const unsubLocation = webSocketService.subscribe<DriverLocationUpdatePayload>(
         'DRIVER_LOCATION_UPDATE',
-        () => {
+        (msg) => {
           setLifecycleStatus((prev) => (prev === 'COMPLETED' || prev === 'CANCELLED' ? prev : 'EN_ROUTE'));
+          if (
+            msg.payload &&
+            typeof msg.payload.latitude === 'number' &&
+            typeof msg.payload.longitude === 'number'
+          ) {
+            setDriverLocation({
+              latitude: msg.payload.latitude,
+              longitude: msg.payload.longitude,
+              speedMps: msg.payload.speedMps,
+              headingDegrees: msg.payload.headingDegrees,
+              recordedAt: msg.payload.recordedAt,
+            });
+          }
         }
       );
 
@@ -229,8 +259,12 @@ export default function EmergencyStatusScreen() {
   }, [dispatchStatus, dispatchRecord?.id]);
 
   // Controlled Retry if dispatch failed
-  const handleManualRetry = () => {
+  const handleManualRetry = async () => {
     dispatchAttempted.current = false;
+    if (!effectiveLocation) {
+      await captureLocation();
+      return;
+    }
     triggerAutoDispatch();
   };
 
@@ -376,6 +410,22 @@ export default function EmergencyStatusScreen() {
             </View>
           </View>
         )}
+
+        {/* 🗺️ LIVE AMBULANCE MAP & TELEMETRY */}
+        {assignedDriver &&
+          effectiveLocation &&
+          lifecycleStatus !== 'COMPLETED' &&
+          lifecycleStatus !== 'CANCELLED' && (
+            <PatientLiveMapView
+              patientLat={effectiveLocation.latitude}
+              patientLng={effectiveLocation.longitude}
+              driverLocation={driverLocation}
+              driverName={assignedDriver.name}
+              ambulanceNumber={assignedDriver.ambulanceNumber}
+              etaMinutes={etaMinutes}
+              distanceKm={distanceKm}
+            />
+          )}
 
         {/* Status Checklist Cards */}
         <View style={styles.stepsContainer}>
