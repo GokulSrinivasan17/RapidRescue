@@ -3,7 +3,10 @@ import { LogBox } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import '../src/services/location/backgroundLocationTask';
+import { initGlobalErrorReporting } from '../src/utils/errorReporting';
 import { Colors } from '../src/theme';
+
+initGlobalErrorReporting({ appName: 'Driver_app' });
 import {
   AuthProvider,
   VerificationProvider,

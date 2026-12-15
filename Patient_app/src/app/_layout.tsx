@@ -11,6 +11,9 @@ import { useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
 import { AuthProvider } from '@/context/AuthContext';
+import { initGlobalErrorReporting } from '@/utils/errorReporting';
+
+initGlobalErrorReporting({ appName: 'Patient_app' });
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
