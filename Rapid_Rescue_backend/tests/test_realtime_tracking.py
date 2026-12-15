@@ -161,6 +161,8 @@ async def test_full_realtime_tracking_bidirectional_flow():
                     action_str="ACCEPT",
                 )
             assert exc_info.value.status_code == 409
+            await db.rollback()
+            await db.refresh(driver)
 
             # 8. Driver sends Live Location Ping -> Triggers DRIVER_LOCATION_UPDATE & ETA_UPDATE
             headers = {"Authorization": f"Bearer {driver_token}"}
@@ -186,4 +188,16 @@ async def test_full_realtime_tracking_bidirectional_flow():
             # Verify Driver becomes AVAILABLE again
             await db.refresh(driver)
             assert driver.availability_status == AvailabilityStatus.AVAILABLE.value
+
+            # Clean up test-owned rows so subsequent tests stay isolated
+            from sqlalchemy import delete
+            from app.models.emergency_response import EmergencyResponse
+            from app.models.telemetry import ETAPredictionLog
+            await db.execute(delete(ETAPredictionLog).where(ETAPredictionLog.emergency_id == emergency.id))
+            await db.execute(delete(EmergencyResponse).where(EmergencyResponse.request_id == emergency_id))
+            await db.execute(delete(Emergency).where(Emergency.id == emergency.id))
+            await db.execute(delete(DriverLocation).where(DriverLocation.driver_id.in_([driver_id, second_driver_id])))
+            await db.execute(delete(Ambulance).where(Ambulance.id == ambulance_id))
+            await db.execute(delete(Driver).where(Driver.id.in_([driver_id, second_driver_id])))
+            await db.commit()
 

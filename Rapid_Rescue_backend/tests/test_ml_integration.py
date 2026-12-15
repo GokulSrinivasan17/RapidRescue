@@ -108,11 +108,11 @@ async def test_full_emergency_dispatch_lifecycle():
         db.add(driver)
         await db.commit()
 
-        # 2. Add driver location ping
+        # 2. Add driver location ping (exact pickup match for deterministic candidate selection)
         loc = DriverLocation(
             driver_id=driver_id,
-            latitude=12.9720,
-            longitude=77.5950,
+            latitude=12.9716,
+            longitude=77.5946,
             accuracy_meters=5.0,
             recorded_at=datetime.now(timezone.utc),
         )
@@ -168,6 +168,17 @@ async def test_full_emergency_dispatch_lifecycle():
             request_id_str=emergency_id_str,
         )
         assert completed_emergency.status == EmergencyStatus.COMPLETED.value
+
+        # Clean up test-owned rows so subsequent tests stay isolated
+        from sqlalchemy import delete
+        from app.models.emergency_response import EmergencyResponse
+        from app.models.telemetry import ETAPredictionLog
+        await db.execute(delete(ETAPredictionLog).where(ETAPredictionLog.emergency_id == emergency.id))
+        await db.execute(delete(EmergencyResponse).where(EmergencyResponse.request_id == emergency_id_str))
+        await db.execute(delete(Emergency).where(Emergency.id == emergency.id))
+        await db.execute(delete(DriverLocation).where(DriverLocation.driver_id == driver_id))
+        await db.execute(delete(Driver).where(Driver.id == driver_id))
+        await db.commit()
 
 
 # Test 10: ML Failure Does Not Crash Emergency Creation
