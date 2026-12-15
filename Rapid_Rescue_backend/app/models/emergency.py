@@ -70,4 +70,5 @@ class Emergency(Base):
     current_candidate_driver_id: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     dispatch_offered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     response_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True, index=True, default=None)
 

@@ -1,7 +1,8 @@
+import math
 import os
 from datetime import datetime, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, status, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile, HTTPException, status, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,8 +12,10 @@ from app.services.dispatch_service import DispatchService
 from app.services.severity_service import SeverityService
 from app.services.eta_service import ETAService
 from app.utils.file_utils import validate_image_file, save_upload_file
+from app.utils.rate_limiter import emergency_rate_limiter
 from app.utils.security import decode_access_token, get_optional_patient
 from app.models.patient import Patient
+from app.models.emergency import Emergency
 from app.websocket.manager import manager as ws_manager
 from app.schemas.emergency import (
     EmergencyCreateResponse,
@@ -24,7 +27,53 @@ from app.schemas.emergency import (
 router = APIRouter(prefix="/api/v1/emergencies", tags=["Emergencies"])
 
 
-@router.post("", response_model=EmergencyCreateResponse, status_code=status.HTTP_201_CREATED)
+ALLOWED_PRIORITIES = {"CRITICAL", "HIGH", "NORMAL"}
+
+
+def _authorize_emergency_access(
+    request: Request,
+    emergency: Emergency,
+    allow_driver_view: bool = True,
+) -> str:
+    """Validate Bearer JWT and verify the caller owns or is assigned to the emergency."""
+    auth_header = request.headers.get("authorization")
+    if not auth_header or not auth_header.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token missing.",
+        )
+
+    payload = decode_access_token(auth_header.split(" ", 1)[1])
+    role = str(payload.get("role") or "").upper()
+    if role == "ADMIN":
+        return str(payload.get("admin_id") or payload.get("sub") or "ADMIN")
+
+    caller_id = str(payload.get("driver_id") or payload.get("patient_id") or payload.get("sub") or "")
+    is_patient = str(emergency.patient_id) == caller_id
+    is_assigned_driver = bool(
+        allow_driver_view and emergency.assigned_driver_id and str(emergency.assigned_driver_id) == caller_id
+    )
+    is_offered_driver = bool(
+        allow_driver_view
+        and emergency.current_candidate_driver_id
+        and str(emergency.current_candidate_driver_id) == caller_id
+    )
+
+    if not (is_patient or is_assigned_driver or is_offered_driver):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. You are not authorized for this emergency.",
+        )
+
+    return caller_id
+
+
+@router.post(
+    "",
+    response_model=EmergencyCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(emergency_rate_limiter)],
+)
 async def create_emergency(
     front_photo: UploadFile = File(..., description="Front vehicle photo"),
     rear_photo: UploadFile = File(..., description="Rear vehicle photo"),
@@ -42,6 +91,8 @@ async def create_emergency(
     patient_phone: str | None = Form(default=None, description="Patient phone number"),
     pickup_address: str | None = Form(default=None, description="Pickup address description"),
     emergency_type: str | None = Form(default="MEDICAL_EMERGENCY", description="Emergency category"),
+    idempotency_key_form: str | None = Form(default=None, alias="idempotency_key"),
+    idempotency_key_header: str | None = Header(default=None, alias="Idempotency-Key"),
     current_patient: Patient | None = Depends(get_optional_patient),
     db: AsyncSession = Depends(get_db),
 ):
@@ -63,24 +114,43 @@ async def create_emergency(
         effective_patient_phone = patient_phone
         effective_pickup_address = pickup_address
 
-    # 2. Coordinate & accuracy validation
-    if not (-90.0 <= latitude <= 90.0):
+    # 2. Coordinate, accuracy & priority validation
+    if not math.isfinite(latitude) or not (-90.0 <= latitude <= 90.0):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Latitude must be between -90 and 90 degrees."
         )
 
-    if not (-180.0 <= longitude <= 180.0):
+    if not math.isfinite(longitude) or not (-180.0 <= longitude <= 180.0):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Longitude must be between -180 and 180 degrees."
         )
 
-    if accuracy < 0:
+    if not math.isfinite(accuracy) or accuracy < 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Accuracy cannot be negative."
         )
+
+    if priority is not None and priority.strip().upper() not in ALLOWED_PRIORITIES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Priority must be one of: CRITICAL, HIGH, NORMAL."
+        )
+
+    raw_idem_key = (idempotency_key_header or idempotency_key_form or "").strip()
+    scoped_idem_key = f"{effective_patient_id}:{raw_idem_key}"[:128] if raw_idem_key else None
+    if scoped_idem_key:
+        existing_emergency = await EmergencyService.get_by_idempotency_key(db, scoped_idem_key)
+        if existing_emergency:
+            return EmergencyCreateResponse(
+                success=True,
+                message="Emergency already created for this idempotency key",
+                emergency_id=str(existing_emergency.id),
+                status=existing_emergency.status,
+                priority=existing_emergency.priority,
+            )
 
     # 3. Photo validations
     validate_image_file(front_photo, "front_photo")
@@ -125,6 +195,7 @@ async def create_emergency(
         patient_phone=effective_patient_phone,
         pickup_address=effective_pickup_address,
         emergency_type=emergency_type or "MEDICAL_EMERGENCY",
+        idempotency_key=scoped_idem_key,
     )
 
 
@@ -208,9 +279,11 @@ async def get_emergency_photo(
 @router.get("/{emergency_id}", response_model=EmergencyStatusResponse)
 async def get_emergency_status(
     emergency_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     emergency = await EmergencyService.get_emergency_by_id(db, emergency_id)
+    _authorize_emergency_access(request, emergency, allow_driver_view=True)
 
     detail = EmergencyDetailSchema(
         id=str(emergency.id),
@@ -243,8 +316,11 @@ async def get_emergency_status(
 @router.post("/{emergency_id}/cancel", response_model=EmergencyCancelResponse)
 async def cancel_emergency(
     emergency_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
+    existing = await EmergencyService.get_emergency_by_id(db, emergency_id)
+    _authorize_emergency_access(request, existing, allow_driver_view=False)
     emergency = await EmergencyService.cancel_emergency(db, emergency_id)
 
     # Broadcast EMERGENCY_CANCELLED to Patient WS and Driver WS if assigned

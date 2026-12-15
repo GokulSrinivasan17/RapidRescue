@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.database import get_db
 from app.services.driver_service import DriverService
+from app.utils.rate_limiter import auth_rate_limiter
 from app.schemas.auth import (
     DriverRegisterSchema,
     DriverLoginSchema,
@@ -10,7 +11,11 @@ from app.schemas.auth import (
     SessionData,
 )
 
-router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
+router = APIRouter(
+    prefix="/api/v1/auth",
+    tags=["Authentication"],
+    dependencies=[Depends(auth_rate_limiter)],
+)
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)

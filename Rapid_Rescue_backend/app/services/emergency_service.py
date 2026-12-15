@@ -24,6 +24,7 @@ class EmergencyService:
         patient_phone: Optional[str] = None,
         pickup_address: Optional[str] = None,
         emergency_type: Optional[str] = "MEDICAL_EMERGENCY",
+        idempotency_key: Optional[str] = None,
     ) -> Emergency:
         emergency = Emergency(
             patient_id=patient_id,
@@ -40,11 +41,19 @@ class EmergencyService:
             emergency_type=emergency_type or "MEDICAL_EMERGENCY",
             created_at=datetime.now(timezone.utc),
             status=EmergencyStatus.SEARCHING.value,
+            idempotency_key=idempotency_key,
         )
         db.add(emergency)
         await db.commit()
         await db.refresh(emergency)
         return emergency
+
+    @staticmethod
+    async def get_by_idempotency_key(
+        db: AsyncSession, idempotency_key: str
+    ) -> Optional[Emergency]:
+        stmt = select(Emergency).where(Emergency.idempotency_key == idempotency_key)
+        return (await db.execute(stmt)).scalar_one_or_none()
 
     @staticmethod
     async def get_emergency_by_id(
