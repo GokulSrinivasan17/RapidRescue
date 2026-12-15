@@ -1,0 +1,27 @@
+appId: com.rapidrescue.driver
+env:
+  ADMIN_MOBILE: ${ADMIN_MOBILE:-"9999999999"}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+---
+- launchApp:
+    clearState: true
+- inputText: ${ADMIN_MOBILE}
+- tapOn: "Password"
+- inputText: ${ADMIN_PASSWORD}
+- tapOn: "Sign In"
+- extendedWaitUntil:
+    visible: "Admin Dashboard"
+    timeout: 15000
+- tapOn:
+    text: ".*Pending Review.*"
+    optional: true
+- tapOn:
+    text: ".*Review.*"
+- extendedWaitUntil:
+    visible: "Approve Driver"
+    timeout: 10000
+- tapOn: "Approve Driver"
+- tapOn: "Confirm Approval"
+- extendedWaitUntil:
+    visible: "VERIFIED"
+    timeout: 10000

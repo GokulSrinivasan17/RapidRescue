@@ -1,0 +1,27 @@
+appId: com.rapidrescue.patient
+env:
+  PATIENT_MOBILE: ${PATIENT_MOBILE:-"9876543210"}
+  PATIENT_PASSWORD: ${PATIENT_PASSWORD:-"Password123!"}
+---
+- launchApp:
+    clearState: true
+- assertVisible: "RapidRescue"
+- tapOn:
+    id: "identifier-input"
+    optional: true
+- inputText: ${PATIENT_MOBILE}
+- tapOn:
+    id: "password-input"
+    optional: true
+- inputText: ${PATIENT_PASSWORD}
+- tapOn: "Sign In"
+- extendedWaitUntil:
+    visible: "HOLD SOS"
+    timeout: 15000
+- longPressOn: "HOLD SOS"
+- extendedWaitUntil:
+    visible: "CANCEL SOS"
+    timeout: 5000
+- tapOn:
+    text: ".*CANCEL SOS.*"
+- assertVisible: "HOLD SOS"

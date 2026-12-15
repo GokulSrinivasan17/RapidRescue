@@ -1,0 +1,31 @@
+appId: com.rapidrescue.driver
+env:
+  DRIVER_MOBILE: ${DRIVER_MOBILE:-"9111111111"}
+  DRIVER_PASSWORD: ${DRIVER_PASSWORD:-"Driver123!"}
+---
+- launchApp:
+    clearState: true
+- inputText: ${DRIVER_MOBILE}
+- tapOn: "Password"
+- inputText: ${DRIVER_PASSWORD}
+- tapOn: "Sign In"
+- extendedWaitUntil:
+    visible: "Operational Dashboard"
+    timeout: 15000
+- tapOn:
+    text: ".*GO ONLINE.*"
+- extendedWaitUntil:
+    visible: "EMERGENCY DISPATCH"
+    timeout: 30000
+- tapOn: "ACCEPT"
+- extendedWaitUntil:
+    visible: "Live Tracking & Navigation"
+    timeout: 10000
+- tapOn: "→ Start Navigation to Patient"
+- tapOn: "📍 Mark Arrived at Scene"
+- tapOn: "🚑 Confirm Patient Picked Up"
+- tapOn: "✓ Complete Emergency Mission"
+- tapOn: "Complete Emergency"
+- extendedWaitUntil:
+    visible: "Mission Completed"
+    timeout: 10000
