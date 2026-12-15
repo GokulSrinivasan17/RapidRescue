@@ -1,8 +1,22 @@
-import React, { useMemo, useRef, useEffect } from 'react';
+import React, { useMemo, useRef, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Linking, ViewStyle } from 'react-native';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/hooks/useTheme';
+import { Config } from '@/config/env';
+
+function approxMetersBetween(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 interface DriverCoords {
   latitude: number;
@@ -37,6 +51,8 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
 }) => {
   const { colors, borderRadius } = useTheme();
   const webViewRef = useRef<WebView<WebViewProps>>(null);
+  const lastRoutedOriginRef = useRef<{ lat: number; lng: number } | null>(null);
+  const [routeCoords, setRouteCoords] = useState<number[][] | null>(null);
 
   const initialHtml = useMemo(() => {
     const initDriverLat = driverLocation?.latitude ?? patientLat;
@@ -102,7 +118,7 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
         currentAmbPos = [lat, lng];
         ambMarker.setLatLng(currentAmbPos);
         if (routeLine) {
-          routeLine.setLatLngs([currentAmbPos, [pLat, pLng]]);
+          routeLine.setLatLngs(window._roadRoute && window._roadRoute.length > 1 ? window._roadRoute : [currentAmbPos, [pLat, pLng]]);
         }
         if (t < 1) {
           animFrame = requestAnimationFrame(step);
@@ -111,12 +127,18 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
       animFrame = requestAnimationFrame(step);
     }
 
-    window.updatePositions = function(pLat, pLng, dLat, dLng, hasDrv) {
+    window.updatePositions = function(pLat, pLng, dLat, dLng, hasDrv, roadCoords) {
+      if (Array.isArray(roadCoords) && roadCoords.length > 1) {
+        window._roadRoute = roadCoords;
+      }
       patientMarker.setLatLng([pLat, pLng]);
       if (hasDrv && typeof dLat === 'number' && typeof dLng === 'number') {
         animateMarker(dLat, dLng, pLat, pLng);
+        var linePts = (window._roadRoute && window._roadRoute.length > 1) ? window._roadRoute : [[dLat, dLng], [pLat, pLng]];
         if (!routeLine) {
-          routeLine = L.polyline([[dLat, dLng], [pLat, pLng]], { color: '#1D4ED8', weight: 4, dashArray: '8, 6' }).addTo(map);
+          routeLine = L.polyline(linePts, { color: '#1D4ED8', weight: 4 }).addTo(map);
+        } else {
+          routeLine.setLatLngs(linePts);
         }
         var bounds = L.latLngBounds([[pLat, pLng], [dLat, dLng]]);
         map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
@@ -125,7 +147,7 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
       }
     };
 
-    window.updatePositions(${patientLat}, ${patientLng}, ${initDriverLat}, ${initDriverLng}, ${hasDriver});
+    window.updatePositions(${patientLat}, ${patientLng}, ${initDriverLat}, ${initDriverLng}, ${hasDriver}, null);
   </script>
 </body>
 </html>`;
@@ -133,13 +155,34 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!driverLocation) return;
+    const prev = lastRoutedOriginRef.current;
+    const movedMeters = prev
+      ? approxMetersBetween(prev.lat, prev.lng, driverLocation.latitude, driverLocation.longitude)
+      : Infinity;
+    if (movedMeters < 150) return;
+
+    lastRoutedOriginRef.current = { lat: driverLocation.latitude, lng: driverLocation.longitude };
+    const url = `${Config.apiBaseUrl}/routing/route?origin_lat=${driverLocation.latitude}&origin_lon=${driverLocation.longitude}&dest_lat=${patientLat}&dest_lon=${patientLng}`;
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.geometry && Array.isArray(json.geometry)) {
+          setRouteCoords(json.geometry as number[][]);
+        }
+      })
+      .catch(() => {});
+  }, [driverLocation, patientLat, patientLng]);
+
+  useEffect(() => {
     if (!webViewRef.current) return;
     const hasDriver = Boolean(driverLocation);
     const dLat = driverLocation?.latitude ?? patientLat;
     const dLng = driverLocation?.longitude ?? patientLng;
-    const js = `window.updatePositions && window.updatePositions(${patientLat}, ${patientLng}, ${dLat}, ${dLng}, ${hasDriver}); true;`;
+    const serializedRoute = routeCoords ? JSON.stringify(routeCoords) : 'null';
+    const js = `window.updatePositions && window.updatePositions(${patientLat}, ${patientLng}, ${dLat}, ${dLng}, ${hasDriver}, ${serializedRoute}); true;`;
     webViewRef.current.injectJavaScript(js);
-  }, [patientLat, patientLng, driverLocation]);
+  }, [patientLat, patientLng, driverLocation, routeCoords]);
 
   const handleOpenExternalMaps = () => {
     const url = driverLocation

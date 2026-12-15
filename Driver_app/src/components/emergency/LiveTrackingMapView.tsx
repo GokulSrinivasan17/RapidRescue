@@ -9,6 +9,20 @@ import {
 } from 'react-native';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { Colors, Typography, Spacing, BorderRadius } from '../../theme';
+import { API_CONFIG } from '../../config/apiConfig';
+
+function approxMetersBetween(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 const MAP_HEIGHT = 380;
 
@@ -257,7 +271,10 @@ const buildLeafletHtml = (
     window.centerAmbulance = centerAmbulance;
     window.centerPatient = centerPatient;
 
-    window.updateLocations = function(dLat, dLng, pLat, pLng, shouldFit) {
+    window.updateLocations = function(dLat, dLng, pLat, pLng, shouldFit, roadCoords) {
+      if (Array.isArray(roadCoords) && roadCoords.length > 1) {
+        window._roadRoute = roadCoords;
+      }
       if (dLat && dLng && driverMarker) {
         driverMarker.setLatLng([dLat, dLng]);
       }
@@ -265,10 +282,11 @@ const buildLeafletHtml = (
         patientMarker.setLatLng([pLat, pLng]);
       }
       if (routePolyline && driverMarker && patientMarker) {
-        routePolyline.setLatLngs([
-          driverMarker.getLatLng(),
-          patientMarker.getLatLng()
-        ]);
+        routePolyline.setLatLngs(
+          window._roadRoute && window._roadRoute.length > 1
+            ? window._roadRoute
+            : [driverMarker.getLatLng(), patientMarker.getLatLng()]
+        );
       }
       if (shouldFit) {
         fitRouteBounds();
@@ -279,7 +297,7 @@ const buildLeafletHtml = (
       try {
         var msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (msg.action === 'UPDATE') {
-          window.updateLocations(msg.driverLat, msg.driverLng, msg.patientLat, msg.patientLng, msg.shouldFit);
+          window.updateLocations(msg.driverLat, msg.driverLng, msg.patientLat, msg.patientLng, msg.shouldFit, msg.roadCoords);
         } else if (msg.action === 'FIT_BOUNDS') {
           fitRouteBounds();
         } else if (msg.action === 'CENTER_AMBULANCE') {
@@ -366,13 +384,37 @@ export const LiveTrackingMapView: React.FC<LiveTrackingMapViewProps> = ({
     )
   );
 
+  const lastRoutedOriginRef = useRef<{ lat: number; lng: number } | null>(null);
+  const [roadRouteCoords, setRoadRouteCoords] = useState<number[][] | null>(null);
+
+  useEffect(() => {
+    if (!effectiveDriverLat || !effectiveDriverLng || !patientLat || !patientLng) return;
+    const prev = lastRoutedOriginRef.current;
+    const movedMeters = prev
+      ? approxMetersBetween(prev.lat, prev.lng, effectiveDriverLat, effectiveDriverLng)
+      : Infinity;
+    if (movedMeters < 150) return;
+
+    lastRoutedOriginRef.current = { lat: effectiveDriverLat, lng: effectiveDriverLng };
+    const url = `${API_CONFIG.baseUrl}/api/v1/routing/route?origin_lat=${effectiveDriverLat}&origin_lon=${effectiveDriverLng}&dest_lat=${patientLat}&dest_lon=${patientLng}`;
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.geometry && Array.isArray(json.geometry)) {
+          setRoadRouteCoords(json.geometry as number[][]);
+        }
+      })
+      .catch(() => {});
+  }, [effectiveDriverLat, effectiveDriverLng, patientLat, patientLng]);
+
   // Live marker updates via injectJavaScript / postMessage without reloading the WebView
   useEffect(() => {
     if (!isMapLoaded) return;
 
+    const serializedRoute = roadRouteCoords ? JSON.stringify(roadRouteCoords) : 'null';
     const script = `
       if (typeof window.updateLocations === 'function') {
-        window.updateLocations(${effectiveDriverLat}, ${effectiveDriverLng}, ${patientLat}, ${patientLng}, false);
+        window.updateLocations(${effectiveDriverLat}, ${effectiveDriverLng}, ${patientLat}, ${patientLng}, false, ${serializedRoute});
       }
       true;
     `;
@@ -387,6 +429,7 @@ export const LiveTrackingMapView: React.FC<LiveTrackingMapViewProps> = ({
             patientLat,
             patientLng,
             shouldFit: false,
+            roadCoords: roadRouteCoords,
           }),
           '*'
         );
@@ -396,7 +439,7 @@ export const LiveTrackingMapView: React.FC<LiveTrackingMapViewProps> = ({
     } else {
       webViewRef.current?.injectJavaScript(script);
     }
-  }, [effectiveDriverLat, effectiveDriverLng, patientLat, patientLng, isMapLoaded]);
+  }, [effectiveDriverLat, effectiveDriverLng, patientLat, patientLng, isMapLoaded, roadRouteCoords]);
 
   const handleFitRoute = () => {
     setViewFocus('FIT_ROUTE');
