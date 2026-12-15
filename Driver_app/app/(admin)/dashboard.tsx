@@ -139,6 +139,34 @@ export default function AdminDashboardScreen() {
           </Text>
         </View>
 
+        {/* Admin Operations Navigation */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+          <Button
+            title="Live Map & KPIs"
+            variant="primary"
+            onPress={() => router.push('/(admin)/live-map')}
+            style={{ flex: 1, minWidth: '47%' }}
+          />
+          <Button
+            title="Ambulance Fleet"
+            variant="secondary"
+            onPress={() => router.push('/(admin)/fleet')}
+            style={{ flex: 1, minWidth: '47%' }}
+          />
+          <Button
+            title="Audit Logs"
+            variant="secondary"
+            onPress={() => router.push('/(admin)/audit-logs')}
+            style={{ flex: 1, minWidth: '47%' }}
+          />
+          <Button
+            title="Export Reports"
+            variant="secondary"
+            onPress={() => router.push('/(admin)/reports')}
+            style={{ flex: 1, minWidth: '47%' }}
+          />
+        </View>
+
         {/* Summary Metric Cards Grid */}
         <View style={styles.statsGrid}>
           <Card elevated style={[styles.statCard, styles.pendingBorder]}>

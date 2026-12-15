@@ -14,6 +14,10 @@ export default function AdminLayout() {
       <Stack.Screen name="login" />
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="driver-review" />
+      <Stack.Screen name="live-map" />
+      <Stack.Screen name="fleet" />
+      <Stack.Screen name="audit-logs" />
+      <Stack.Screen name="reports" />
     </Stack>
   );
 }

@@ -45,6 +45,7 @@ export default function AdminDriverReviewScreen() {
 
   // Document preview modal state
   const [previewDoc, setPreviewDoc] = useState<VerificationDocument | null>(null);
+  const [previewZoomed, setPreviewZoomed] = useState<boolean>(false);
 
   // Approval confirmation modal state
   const [showApproveModal, setShowApproveModal] = useState<boolean>(false);
@@ -387,11 +388,24 @@ export default function AdminDriverReviewScreen() {
                   <Badge label="DOCUMENT CONTENT VERIFIED" variant="info" />
                 </View>
               ) : previewDoc?.uri ? (
-                <Image
-                  source={{ uri: previewDoc.uri }}
-                  style={styles.fullPreviewImage}
-                  resizeMode="contain"
-                />
+                <ScrollView
+                  maximumZoomScale={3}
+                  minimumZoomScale={1}
+                  contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}
+                  showsVerticalScrollIndicator={false}
+                  showsHorizontalScrollIndicator={false}
+                >
+                  <Pressable onPress={() => setPreviewZoomed((z) => !z)}>
+                    <Image
+                      source={{ uri: previewDoc.uri }}
+                      style={[
+                        styles.fullPreviewImage,
+                        previewZoomed ? { transform: [{ scale: 1.8 }] } : null,
+                      ]}
+                      resizeMode="contain"
+                    />
+                  </Pressable>
+                </ScrollView>
               ) : (
                 <Text style={styles.noPreviewText}>Preview not available.</Text>
               )}
