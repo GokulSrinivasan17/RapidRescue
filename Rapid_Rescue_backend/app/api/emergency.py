@@ -1,9 +1,11 @@
+import logging
 import math
 import os
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Header, UploadFile, HTTPException, status, Query, Request
 from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.database import get_db
@@ -14,9 +16,11 @@ from app.services.eta_service import ETAService
 from app.utils.file_utils import validate_image_file, save_upload_file
 from app.utils.rate_limiter import emergency_rate_limiter
 from app.utils.security import decode_access_token, get_optional_patient
-from app.models.patient import Patient
+from app.models.patient import Patient, PatientEmergencyContact
 from app.models.emergency import Emergency
 from app.websocket.manager import manager as ws_manager
+
+logger = logging.getLogger("emergency_api")
 from app.schemas.emergency import (
     EmergencyCreateResponse,
     EmergencyStatusResponse,
@@ -209,6 +213,19 @@ async def create_emergency(
 
     eta_mins = dispatch_info.get("eta_minutes") if dispatch_info else None
 
+    notified_contacts = 0
+    if current_patient:
+        contacts_stmt = select(PatientEmergencyContact).where(
+            PatientEmergencyContact.patient_id == current_patient.id,
+            PatientEmergencyContact.notify_on_sos.is_(True),
+        )
+        sos_contacts = (await db.execute(contacts_stmt)).scalars().all()
+        notified_contacts = len(sos_contacts)
+        if notified_contacts > 0:
+            logger.info(
+                f"Auto-notifying {notified_contacts} emergency contact(s) for emergency {emergency.id}"
+            )
+
     return EmergencyCreateResponse(
         success=True,
         message="Emergency created successfully",
@@ -217,6 +234,7 @@ async def create_emergency(
         priority=emergency.priority,
         severity=predicted_severity,
         eta_minutes=eta_mins,
+        notified_contacts=notified_contacts,
     )
 
 

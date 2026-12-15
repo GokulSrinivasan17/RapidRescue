@@ -17,6 +17,8 @@ class PatientService:
         email: Optional[str] = None,
         address: Optional[str] = None,
         blood_group: Optional[str] = None,
+        allergies: Optional[str] = None,
+        medical_conditions: Optional[str] = None,
         emergency_contact_name: Optional[str] = None,
         emergency_contact_relationship: Optional[str] = None,
         emergency_contact_mobile: Optional[str] = None,
@@ -118,6 +120,8 @@ class PatientService:
         email: Optional[str] = None,
         address: Optional[str] = None,
         blood_group: Optional[str] = None,
+        allergies: Optional[str] = None,
+        medical_conditions: Optional[str] = None,
         emergency_contact_name: Optional[str] = None,
         emergency_contact_relationship: Optional[str] = None,
         emergency_contact_mobile: Optional[str] = None,
@@ -155,6 +159,12 @@ class PatientService:
 
         if blood_group is not None:
             patient.blood_group = blood_group.strip() if blood_group.strip() else None
+
+        if allergies is not None:
+            patient.allergies = allergies.strip() if allergies.strip() else None
+
+        if medical_conditions is not None:
+            patient.medical_conditions = medical_conditions.strip() if medical_conditions.strip() else None
 
         if emergency_contact_name is not None:
             patient.emergency_contact_name = emergency_contact_name.strip() if emergency_contact_name.strip() else None

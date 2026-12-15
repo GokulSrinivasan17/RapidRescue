@@ -51,6 +51,8 @@ class PatientProfileSchema(BaseModel):
     email: Optional[str] = None
     address: Optional[str] = None
     bloodGroup: Optional[str] = None
+    allergies: Optional[str] = None
+    medicalConditions: Optional[str] = None
     emergencyContactName: Optional[str] = None
     emergencyContactRelationship: Optional[str] = None
     emergencyContactMobile: Optional[str] = None
@@ -66,6 +68,24 @@ class PatientUpdateSchema(BaseModel):
     email: Optional[EmailStr] = None
     address: Optional[str] = None
     bloodGroup: Optional[str] = None
+    allergies: Optional[str] = None
+    medicalConditions: Optional[str] = None
     emergencyContactName: Optional[str] = None
     emergencyContactRelationship: Optional[str] = None
     emergencyContactMobile: Optional[str] = None
+
+
+class EmergencyContactCreateSchema(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    relationship: Optional[str] = Field(default=None, max_length=100)
+    mobileNumber: str = Field(..., min_length=5, max_length=50)
+    notifyOnSos: bool = True
+
+
+class EmergencyContactSchema(BaseModel):
+    id: str
+    name: str
+    relationship: Optional[str] = None
+    mobileNumber: str
+    notifyOnSos: bool
+    createdAt: str

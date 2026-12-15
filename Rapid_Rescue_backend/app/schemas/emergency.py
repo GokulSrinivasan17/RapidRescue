@@ -11,6 +11,7 @@ class EmergencyCreateResponse(BaseModel):
     priority: Optional[str] = None
     severity: Optional[str] = None
     eta_minutes: Optional[float] = None
+    notified_contacts: Optional[int] = None
 
 
 class EmergencyDetailSchema(BaseModel):
@@ -29,6 +30,7 @@ class EmergencyDetailSchema(BaseModel):
     priority: Optional[str] = None
     severity: Optional[str] = None
     eta_minutes: Optional[float] = None
+    notified_contacts: Optional[int] = None
     patient_name: Optional[str] = None
     patient_phone: Optional[str] = None
     pickup_address: Optional[str] = None
