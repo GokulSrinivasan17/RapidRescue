@@ -13,15 +13,24 @@ import {
   EmergencyPickupLocation,
   EMERGENCY_TIMEOUT_DURATIONS,
 } from '../types';
-import { emergencyService, realtimeService } from '../services';
+import {
+  emergencyService,
+  realtimeService,
+  locationUpdateService,
+  setBackgroundTripMode,
+} from '../services';
 import { useAuth } from './AuthContext';
 import { useVerification } from './VerificationContext';
 import { useLocation } from './LocationContext';
+
+export type DriverTripStep = 'ACCEPTED' | 'IN_PROGRESS' | 'ARRIVED' | 'PATIENT_PICKED' | 'COMPLETED';
 
 interface EmergencyContextValue {
   currentRequest: EmergencyRequest | null;
   patientLocation: EmergencyPickupLocation | null;
   requestStatus: EmergencyRequestStatus;
+  tripStep: DriverTripStep;
+  isTransitioning: boolean;
   isAlertVisible: boolean;
   countdownSeconds: number;
   totalDurationSeconds: number;
@@ -35,6 +44,7 @@ interface EmergencyContextValue {
   timeoutRequest: () => Promise<void>;
   dismissAlert: () => void;
   openAlert: () => void;
+  advanceTripStep: () => Promise<boolean>;
   completeEmergency: () => Promise<boolean>;
   clearCompletionError: () => void;
   simulateIncomingEmergency: (priority?: EmergencyPriority) => { success: boolean; reason?: string };
@@ -50,6 +60,8 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [currentRequest, setCurrentRequest] = useState<EmergencyRequest | null>(null);
   const [patientLocation, setPatientLocation] = useState<EmergencyPickupLocation | null>(null);
   const [requestStatus, setRequestStatus] = useState<EmergencyRequestStatus>('NONE');
+  const [tripStep, setTripStep] = useState<DriverTripStep>('ACCEPTED');
+  const [isTransitioning, setIsTransitioning] = useState<boolean>(false);
   const [isAlertVisible, setIsAlertVisible] = useState<boolean>(false);
   const [countdownSeconds, setCountdownSeconds] = useState<number>(0);
   const [totalDurationSeconds, setTotalDurationSeconds] = useState<number>(20);
@@ -689,6 +701,45 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
+  const advanceTripStep = async (): Promise<boolean> => {
+    if (!currentRequestRef.current || isTransitioning) return false;
+    const reqId = currentRequestRef.current.emergencyId || currentRequestRef.current.id;
+    const nextMap: Record<DriverTripStep, 'IN_PROGRESS' | 'ARRIVED' | 'PATIENT_PICKED' | 'COMPLETED'> = {
+      ACCEPTED: 'IN_PROGRESS',
+      IN_PROGRESS: 'ARRIVED',
+      ARRIVED: 'PATIENT_PICKED',
+      PATIENT_PICKED: 'COMPLETED',
+      COMPLETED: 'COMPLETED',
+    };
+    const nextStep = nextMap[tripStep];
+    setIsTransitioning(true);
+    setCompletionError(null);
+
+    try {
+      const res = await emergencyService.transitionTripStatus(reqId, nextStep);
+      if (!res.success) {
+        setCompletionError(res.error || 'Unable to advance trip step.');
+        return false;
+      }
+      if (nextStep === 'COMPLETED') {
+        setCurrentRequest(null);
+        setPatientLocation(null);
+        setRequestStatus('NONE');
+        setTripStep('ACCEPTED');
+        setIsAlertVisible(false);
+        if (dutyStatusRef.current === 'ONLINE') {
+          setAvailability('AVAILABLE');
+        }
+        setLastActionMessage('Emergency completed.');
+      } else {
+        setTripStep(nextStep);
+      }
+      return true;
+    } finally {
+      setIsTransitioning(false);
+    }
+  };
+
   const clearCompletionError = () => {
     setCompletionError(null);
   };
@@ -758,6 +809,15 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // If driver goes OFFLINE while in INCOMING state, cancel alert safely
   useEffect(() => {
+    const onTrip = requestStatus === 'ACCEPTED';
+    locationUpdateService.setTripMode(onTrip);
+    void setBackgroundTripMode(onTrip);
+    if (requestStatus !== 'ACCEPTED') {
+      setTripStep('ACCEPTED');
+    }
+  }, [requestStatus]);
+
+  useEffect(() => {
     if (dutyStatus === 'OFFLINE' && requestStatus === 'INCOMING') {
       clearTimer();
       setIsAlertVisible(false);
@@ -773,6 +833,8 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         currentRequest,
         patientLocation,
         requestStatus,
+        tripStep,
+        isTransitioning,
         isAlertVisible,
         countdownSeconds,
         totalDurationSeconds,
@@ -786,6 +848,7 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         timeoutRequest,
         dismissAlert,
         openAlert,
+        advanceTripStep,
         completeEmergency,
         clearCompletionError,
         simulateIncomingEmergency,

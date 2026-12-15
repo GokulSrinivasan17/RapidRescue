@@ -220,9 +220,9 @@ export async function startBackgroundLocationTracking(): Promise<{
     await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME, {
       accuracy: Location.Accuracy.Balanced,
       timeInterval: 15000,
-      distanceInterval: 5,
+      distanceInterval: 15,
       deferredUpdatesInterval: 15000,
-      deferredUpdatesDistance: 5,
+      deferredUpdatesDistance: 15,
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true,
       foregroundService: {
@@ -238,6 +238,36 @@ export async function startBackgroundLocationTracking(): Promise<{
     const msg = err instanceof Error ? err.message : 'Unable to start background location service.';
     console.warn(`[BackgroundLocation] Start failed: ${msg}`);
     return { started: false, error: msg };
+  }
+}
+
+/**
+ * Adjusts background GPS cadence: faster on active trip (5s / 5m) vs slower when idle (15s / 25m).
+ */
+export async function setBackgroundTripMode(onTrip: boolean): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const started = await isBackgroundLocationTrackingActive();
+    if (!started) return;
+    await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME, {
+      accuracy: onTrip ? Location.Accuracy.High : Location.Accuracy.Balanced,
+      timeInterval: onTrip ? 5000 : 15000,
+      distanceInterval: onTrip ? 5 : 25,
+      deferredUpdatesInterval: onTrip ? 5000 : 15000,
+      deferredUpdatesDistance: onTrip ? 5 : 25,
+      pausesUpdatesAutomatically: false,
+      showsBackgroundLocationIndicator: true,
+      foregroundService: {
+        notificationTitle: onTrip ? 'RapidRescue Active Trip' : 'RapidRescue Driver Active',
+        notificationBody: onTrip
+          ? 'High-frequency GPS active for emergency response.'
+          : 'Sharing live ambulance location with emergency dispatch.',
+        notificationColor: '#DC2626',
+        killServiceOnDestroy: true,
+      },
+    });
+  } catch {
+    // Non-fatal reconfiguration failure
   }
 }
 

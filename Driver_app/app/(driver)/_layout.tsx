@@ -12,6 +12,7 @@ export default function DriverLayout() {
     >
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="live-tracking" />
+      <Stack.Screen name="history" />
     </Stack>
   );
 }

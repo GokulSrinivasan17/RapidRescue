@@ -1,12 +1,12 @@
 /**
  * RapidRescue Driver Mobile App - Location Synchronization Service
- * 15-second periodic GPS telemetry updates conforming to the finalized backend contract:
- * POST /api/v1/drivers/me/location
- *
- * Operates continuously while driver is ONLINE (both AVAILABLE and BUSY).
- * Stops immediately when driver transitions to OFFLINE.
+ * Adaptive GPS telemetry frequency + persistent offline FIFO queue:
+ * - Active trip: 5-second cadence
+ * - Idle online: 15-second cadence (battery saving)
+ * - Offline failures are queued in SecureStore and flushed in order on reconnect.
  */
 
+import * as SecureStore from 'expo-secure-store';
 import { DriverLocation, DriverLocationUpdatePayload } from '../../types';
 import { driverService } from '../driver/driverService';
 
@@ -14,20 +14,84 @@ export interface ILocationUpdateService {
   updateDriverLocation(driverId: string, location: DriverLocation): Promise<void>;
   startPeriodicSync(driverId: string, getLocation: () => DriverLocation | null): void;
   stopPeriodicSync(): void;
+  setTripMode(onTrip: boolean): void;
+  flushQueue(): Promise<void>;
+  getQueuedCount(): number;
   getLastSyncedPayload(): DriverLocationUpdatePayload | null;
 }
 
-const GPS_UPDATE_INTERVAL_MS = 15000; // 15-second contract interval
+const IDLE_INTERVAL_MS = 15000;
+const ACTIVE_TRIP_INTERVAL_MS = 5000;
+const OFFLINE_QUEUE_KEY = 'rr_offline_loc_queue';
+const MAX_PERSISTED_QUEUE = 20;
 
+let isOnTrip = false;
 let lastSyncedPayload: DriverLocationUpdatePayload | null = null;
 let syncIntervalId: ReturnType<typeof setInterval> | null = null;
-let lastSyncTimestamp: number = 0;
+let lastSyncTimestamp = 0;
+let offlineQueue: DriverLocationUpdatePayload[] = [];
+let isFlushing = false;
+let activeDriverId: string | null = null;
+let activeLocationGetter: (() => DriverLocation | null) | null = null;
+
+async function persistQueue(): Promise<void> {
+  try {
+    const trimmed = offlineQueue.slice(-MAX_PERSISTED_QUEUE);
+    await SecureStore.setItemAsync(OFFLINE_QUEUE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Non-fatal persistence error
+  }
+}
+
+async function hydrateQueue(): Promise<void> {
+  if (offlineQueue.length > 0) return;
+  try {
+    const raw = await SecureStore.getItemAsync(OFFLINE_QUEUE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DriverLocationUpdatePayload[];
+      if (Array.isArray(parsed)) {
+        offlineQueue = parsed;
+      }
+    }
+  } catch {
+    // Ignore corrupt queue
+  }
+}
+
+async function sendOrQueue(payload: DriverLocationUpdatePayload): Promise<void> {
+  await hydrateQueue();
+
+  // Flush older queued fixes first in FIFO order
+  if (offlineQueue.length > 0 && !isFlushing) {
+    isFlushing = true;
+    try {
+      while (offlineQueue.length > 0) {
+        const next = offlineQueue[0];
+        const res = await driverService.updateLocation(next);
+        if (!res.success) break;
+        offlineQueue.shift();
+      }
+      await persistQueue();
+    } finally {
+      isFlushing = false;
+    }
+  }
+
+  const sent = await driverService.updateLocation(payload);
+  if (!sent.success) {
+    offlineQueue.push(payload);
+    if (offlineQueue.length > 100) {
+      offlineQueue.shift();
+    }
+    await persistQueue();
+  }
+}
+
+function currentIntervalMs(): number {
+  return isOnTrip ? ACTIVE_TRIP_INTERVAL_MS : IDLE_INTERVAL_MS;
+}
 
 export const locationUpdateService: ILocationUpdateService = {
-  /**
-   * Transmits driver coordinates to central dispatch.
-   * Throttles to maintain 15-second cadence while updating the cached position.
-   */
   async updateDriverLocation(driverId: string, location: DriverLocation): Promise<void> {
     const payload: DriverLocationUpdatePayload = {
       driverId,
@@ -43,36 +107,65 @@ export const locationUpdateService: ILocationUpdateService = {
     lastSyncedPayload = payload;
 
     const now = Date.now();
-    // Transmit if initial fix or interval elapsed
-    if (now - lastSyncTimestamp >= GPS_UPDATE_INTERVAL_MS) {
+    if (now - lastSyncTimestamp >= currentIntervalMs()) {
       lastSyncTimestamp = now;
-      await driverService.updateLocation(payload);
+      await sendOrQueue(payload);
     }
   },
 
-  /**
-   * Starts the 15-second interval timer to guarantee continuous telemetry
-   * even when stationary while ONLINE (AVAILABLE or BUSY).
-   */
+  setTripMode(onTrip: boolean): void {
+    if (isOnTrip === onTrip) return;
+    isOnTrip = onTrip;
+    if (syncIntervalId && activeDriverId && activeLocationGetter) {
+      this.startPeriodicSync(activeDriverId, activeLocationGetter);
+    }
+  },
+
+  async flushQueue(): Promise<void> {
+    await hydrateQueue();
+    if (offlineQueue.length === 0 || isFlushing) return;
+    isFlushing = true;
+    try {
+      while (offlineQueue.length > 0) {
+        const next = offlineQueue[0];
+        const res = await driverService.updateLocation(next);
+        if (!res.success) break;
+        offlineQueue.shift();
+      }
+      await persistQueue();
+    } finally {
+      isFlushing = false;
+    }
+  },
+
+  getQueuedCount(): number {
+    return offlineQueue.length;
+  },
+
   startPeriodicSync(driverId: string, getLocation: () => DriverLocation | null): void {
     this.stopPeriodicSync();
+    activeDriverId = driverId;
+    activeLocationGetter = getLocation;
 
-    // Initial immediate sync if location is available
     const initialLoc = getLocation();
     if (initialLoc) {
-      this.updateDriverLocation(driverId, initialLoc);
+      void this.updateDriverLocation(driverId, initialLoc);
     }
 
     syncIntervalId = setInterval(async () => {
-      const currentLoc = getLocation() || (lastSyncedPayload ? {
-        latitude: lastSyncedPayload.latitude,
-        longitude: lastSyncedPayload.longitude,
-        accuracy: lastSyncedPayload.accuracy,
-        altitude: lastSyncedPayload.altitude,
-        heading: lastSyncedPayload.heading,
-        speed: lastSyncedPayload.speed,
-        timestamp: Date.now(),
-      } : null);
+      const currentLoc =
+        getLocation() ||
+        (lastSyncedPayload
+          ? {
+              latitude: lastSyncedPayload.latitude,
+              longitude: lastSyncedPayload.longitude,
+              accuracy: lastSyncedPayload.accuracy,
+              altitude: lastSyncedPayload.altitude,
+              heading: lastSyncedPayload.heading,
+              speed: lastSyncedPayload.speed,
+              timestamp: Date.now(),
+            }
+          : null);
 
       if (currentLoc) {
         const payload: DriverLocationUpdatePayload = {
@@ -85,28 +178,20 @@ export const locationUpdateService: ILocationUpdateService = {
           speed: currentLoc.speed,
           timestamp: Date.now(),
         };
-
         lastSyncedPayload = payload;
         lastSyncTimestamp = Date.now();
-        await driverService.updateLocation(payload);
+        await sendOrQueue(payload);
       }
-    }, GPS_UPDATE_INTERVAL_MS);
+    }, currentIntervalMs());
   },
 
-  /**
-   * Stops 15-second GPS updates when driver goes OFFLINE
-   */
   stopPeriodicSync(): void {
     if (syncIntervalId) {
       clearInterval(syncIntervalId);
       syncIntervalId = null;
     }
-    lastSyncTimestamp = 0;
   },
 
-  /**
-   * Retrieves the latest formatted telemetry payload
-   */
   getLastSyncedPayload(): DriverLocationUpdatePayload | null {
     return lastSyncedPayload;
   },

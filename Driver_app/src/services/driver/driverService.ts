@@ -411,6 +411,34 @@ class DriverService implements IDriverService {
       return { status: 'NOT_SUBMITTED' };
     }
   }
+
+  async getTripHistory(): Promise<
+    Array<{
+      id: string;
+      status: string;
+      emergencyType?: string | null;
+      priority?: string | null;
+      pickupAddress?: string | null;
+      date?: string | null;
+      durationMinutes?: number | null;
+      distanceKm?: number | null;
+    }>
+  > {
+    const res = await apiClient.get<{
+      success: boolean;
+      trips: Array<{
+        id: string;
+        status: string;
+        emergencyType?: string | null;
+        priority?: string | null;
+        pickupAddress?: string | null;
+        date?: string | null;
+        durationMinutes?: number | null;
+        distanceKm?: number | null;
+      }>;
+    }>('/api/v1/drivers/me/trips');
+    return res.data?.trips || [];
+  }
 }
 
-export const driverService: IDriverService = new DriverService();
+export const driverService = new DriverService();

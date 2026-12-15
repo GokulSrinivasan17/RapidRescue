@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   ScrollView,
   SafeAreaView,
   Image,
+  Vibration,
 } from 'react-native';
 import { Colors, Typography, Spacing, BorderRadius } from '../../theme';
 import { Badge } from '../common/Badge';
@@ -37,6 +38,17 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = ({
   onReject,
 }) => {
   const [photoError, setPhotoError] = useState(false);
+
+  useEffect(() => {
+    if (visible && request) {
+      Vibration.vibrate([0, 450, 250, 450], true);
+    } else {
+      Vibration.cancel();
+    }
+    return () => {
+      Vibration.cancel();
+    };
+  }, [visible, request]);
 
   if (!request) return null;
 

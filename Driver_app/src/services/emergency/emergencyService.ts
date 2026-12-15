@@ -25,6 +25,10 @@ export interface IEmergencyService {
   createSimulatedRequest(priority?: EmergencyPriority): EmergencyRequest;
   respondToRequest(payload: EmergencyResponsePayload): Promise<EmergencyResponseResult>;
   completeEmergency(requestId: string, driverId?: string): Promise<EmergencyResponseResult>;
+  transitionTripStatus(
+    requestId: string,
+    nextStatus: 'IN_PROGRESS' | 'ARRIVED' | 'PATIENT_PICKED' | 'COMPLETED'
+  ): Promise<{ success: boolean; status?: string; error?: string }>;
   getActiveEmergency(driverId?: string): Promise<EmergencyRequest | null>;
 }
 
@@ -129,6 +133,32 @@ class EmergencyService implements IEmergencyService {
         timestamp: Date.now(),
         error: errorMessage,
       };
+    }
+  }
+
+  /**
+   * Advances trip state via server-side state machine:
+   * ACCEPTED -> IN_PROGRESS -> ARRIVED -> PATIENT_PICKED -> COMPLETED
+   */
+  async transitionTripStatus(
+    requestId: string,
+    nextStatus: 'IN_PROGRESS' | 'ARRIVED' | 'PATIENT_PICKED' | 'COMPLETED'
+  ): Promise<{ success: boolean; status?: string; error?: string }> {
+    try {
+      const res = await apiClient.post<{
+        success: boolean;
+        requestId: string;
+        previousStatus: string;
+        status: string;
+      }>('/api/v1/dispatch/trip-status', {
+        requestId,
+        status: nextStatus,
+      });
+      return { success: true, status: res.data?.status || nextStatus };
+    } catch (err: unknown) {
+      const errorMessage =
+        err instanceof Error ? err.message : 'Failed to transition trip status.';
+      return { success: false, error: errorMessage };
     }
   }
 

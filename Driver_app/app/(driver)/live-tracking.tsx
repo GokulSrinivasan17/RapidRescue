@@ -18,7 +18,9 @@ import {
   Button,
   LiveTrackingMapView,
 } from '../../src/components';
+import { Stepper, StepperStep } from '../../src/design-system';
 import { useEmergency } from '../../src/hooks';
+import type { DriverTripStep } from '../../src/context/EmergencyContext';
 import { useLocation } from '../../src/hooks';
 import { resolveBackendMediaUrl } from '../../src/config/apiConfig';
 
@@ -28,11 +30,30 @@ export default function LiveTrackingScreen() {
     currentRequest,
     patientLocation,
     requestStatus,
+    tripStep,
+    isTransitioning,
     isCompleting,
     completionError,
+    advanceTripStep,
     completeEmergency,
     clearCompletionError,
   } = useEmergency();
+
+  const TRIP_STEPS: StepperStep[] = [
+    { key: 'ACCEPTED', label: 'Accepted' },
+    { key: 'IN_PROGRESS', label: 'Navigating' },
+    { key: 'ARRIVED', label: 'Arrived' },
+    { key: 'PATIENT_PICKED', label: 'Picked Up' },
+    { key: 'COMPLETED', label: 'Completed' },
+  ];
+
+  const PRIMARY_STEP_LABEL: Record<DriverTripStep, string> = {
+    ACCEPTED: '→ Start Navigation to Patient',
+    IN_PROGRESS: '📍 Mark Arrived at Scene',
+    ARRIVED: '🚑 Confirm Patient Picked Up',
+    PATIENT_PICKED: '✓ Complete Emergency Mission',
+    COMPLETED: 'Completed',
+  };
 
   const { currentLocation } = useLocation();
 
@@ -230,6 +251,11 @@ export default function LiveTrackingScreen() {
           </View>
         )}
 
+        {/* Trip State Machine Stepper */}
+        <Card style={{ marginBottom: Spacing.md }}>
+          <Stepper steps={TRIP_STEPS} currentKey={tripStep} />
+        </Card>
+
         {/* ================= INTERACTIVE LIVE TRACKING MAP ================= */}
         <LiveTrackingMapView
           driverLat={defaultDriverLat}
@@ -302,22 +328,33 @@ export default function LiveTrackingScreen() {
           </View>
         </Card>
 
-        {/* Incident Resolution Action Block */}
+        {/* Incident Resolution Action Block: One Primary Action Per State */}
         <View style={styles.actionButtonsCol}>
-          <Button
-            title={isCompleting ? 'Completing Emergency...' : '✓ COMPLETE EMERGENCY INCIDENT'}
-            variant="primary"
-            loading={isCompleting}
-            disabled={isCompleting}
-            onPress={handleCompleteEmergency}
-            style={styles.completeBtn}
-          />
+          {tripStep === 'PATIENT_PICKED' ? (
+            <Button
+              title={isTransitioning || isCompleting ? 'Completing Emergency...' : PRIMARY_STEP_LABEL.PATIENT_PICKED}
+              variant="primary"
+              loading={isTransitioning || isCompleting}
+              disabled={isTransitioning || isCompleting}
+              onPress={handleCompleteEmergency}
+              style={styles.completeBtn}
+            />
+          ) : (
+            <Button
+              title={isTransitioning ? 'Updating Trip Status...' : PRIMARY_STEP_LABEL[tripStep]}
+              variant="primary"
+              loading={isTransitioning}
+              disabled={isTransitioning}
+              onPress={() => void advanceTripStep()}
+              style={styles.completeBtn}
+            />
+          )}
 
           <Button
             title="Return to Dashboard"
             variant="secondary"
             onPress={() => router.replace('/(driver)/dashboard')}
-            disabled={isCompleting}
+            disabled={isCompleting || isTransitioning}
           />
         </View>
       </ScrollView>

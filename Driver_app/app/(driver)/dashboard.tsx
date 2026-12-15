@@ -19,7 +19,7 @@ import { useLocation, useEmergency } from '../../src/hooks';
 export default function OperationalDriverDashboard() {
   const router = useRouter();
   const { session, logout } = useAuth();
-  const { status: verificationStatus, uploadedCount, totalCount } = useVerification();
+  const { status: verificationStatus, profile: verificationProfile, uploadedCount, totalCount } = useVerification();
   const {
     dutyStatus,
     availability,
@@ -204,7 +204,9 @@ export default function OperationalDriverDashboard() {
 
               <Text style={styles.verificationDesc}>
                 {verificationStatus === 'REJECTED'
-                  ? 'One or more submitted documents require corrections before dispatch eligibility can be granted.'
+                  ? verificationProfile?.rejectionReason
+                    ? `Rejected by Admin: ${verificationProfile.rejectionReason}`
+                    : 'One or more submitted documents require corrections before dispatch eligibility can be granted.'
                   : verificationStatus === 'UNDER_REVIEW'
                   ? 'Your documents are currently under administrative review.'
                   : verificationStatus === 'PENDING'
@@ -422,7 +424,11 @@ export default function OperationalDriverDashboard() {
               completionError={completionError}
               driverLocation={currentLocation}
               onClearCompletionError={clearCompletionError}
-              onSimulateEmergency={simulateIncomingEmergency}
+              onSimulateEmergency={
+                __DEV__
+                  ? simulateIncomingEmergency
+                  : () => ({ success: false, reason: 'Simulator disabled in production.' })
+              }
               onCompleteEmergency={completeEmergency}
               onOpenAlert={openAlert}
               onOpenTrackingMap={() => router.push('/(driver)/live-tracking')}
@@ -436,10 +442,19 @@ export default function OperationalDriverDashboard() {
             />
 
             {/* Development-Only Location Simulator */}
-            <LocationSimulatorCard
-              isSimulatorMode={isSimulatorMode}
-              onToggleSimulator={toggleSimulatorMode}
-              isOnline={isOnline}
+            {__DEV__ ? (
+              <LocationSimulatorCard
+                isSimulatorMode={isSimulatorMode}
+                onToggleSimulator={toggleSimulatorMode}
+                isOnline={isOnline}
+              />
+            ) : null}
+
+            <Button
+              title="View Completed Trip History →"
+              variant="secondary"
+              onPress={() => router.push('/(driver)/history')}
+              style={{ marginBottom: Spacing.md }}
             />
 
             {/* SECONDARY: Operational Authorization & Verification */}
