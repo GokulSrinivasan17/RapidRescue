@@ -17,6 +17,10 @@ export default function PatientLayout() {
       }}
     >
       <Stack.Screen name="home" />
+      <Stack.Screen name="onboarding" />
+      <Stack.Screen name="profile" />
+      <Stack.Screen name="contacts" />
+      <Stack.Screen name="history" />
     </Stack>
   );
 }

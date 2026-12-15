@@ -393,9 +393,28 @@ export default function EmergencyCameraScreen() {
             <TouchableOpacity
               style={[styles.retryBtn, { borderRadius: borderRadius.md }]}
               onPress={handleControlledRetry}
+              accessibilityRole="button"
+              accessibilityLabel="Retry camera capture"
             >
               <Ionicons name="refresh" size={18} color="#FFFFFF" />
               <Text style={styles.retryBtnText}>RETRY CAPTURE</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.retryBtn,
+                { borderRadius: borderRadius.md, backgroundColor: '#1E293B', marginTop: 10 },
+              ]}
+              onPress={() =>
+                router.replace({
+                  pathname: '/(emergency)/status',
+                  params: { frontPhotoUri: '', rearPhotoUri: '' },
+                })
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Skip photos and dispatch with GPS only"
+            >
+              <Ionicons name="navigate" size={18} color="#FFFFFF" />
+              <Text style={styles.retryBtnText}>DISPATCH WITH GPS ONLY</Text>
             </TouchableOpacity>
           </View>
         )}

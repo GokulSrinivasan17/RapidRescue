@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Linking, ViewStyle } from 'react-native';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/hooks/useTheme';
@@ -20,6 +20,8 @@ interface PatientLiveMapViewProps {
   ambulanceNumber?: string;
   etaMinutes?: number | null;
   distanceKm?: number | null;
+  fullBleed?: boolean;
+  style?: ViewStyle;
 }
 
 export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
@@ -30,6 +32,8 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
   ambulanceNumber,
   etaMinutes,
   distanceKm,
+  fullBleed = false,
+  style,
 }) => {
   const { colors, borderRadius } = useTheme();
   const webViewRef = useRef<WebView<WebViewProps>>(null);
@@ -50,14 +54,14 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
     .patient-dot {
       width: 18px; height: 18px; border-radius: 50%;
       background: #DC2626; border: 3px solid #FFFFFF;
-      box-shadow: 0 0 0 6px rgba(220,38,38,0.28);
+      box-shadow: 0 0 0 8px rgba(220,38,38,0.28);
     }
     .amb-badge {
-      width: 30px; height: 30px; border-radius: 50%;
-      background: #10B981; border: 3px solid #FFFFFF;
+      width: 34px; height: 34px; border-radius: 50%;
+      background: #15803D; border: 3px solid #FFFFFF;
       display: flex; align-items: center; justify-content: center;
-      color: #FFFFFF; font-size: 15px; font-weight: bold;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+      color: #FFFFFF; font-size: 16px; font-weight: bold;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.35);
     }
   </style>
 </head>
@@ -73,25 +77,49 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
     var patientIcon = L.divIcon({ className: '', html: '<div class="patient-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
     var patientMarker = L.marker([${patientLat}, ${patientLng}], { icon: patientIcon }).addTo(map).bindPopup('Your Pickup Location');
 
-    var ambIcon = L.divIcon({ className: '', html: '<div class="amb-badge">🚑</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+    var ambIcon = L.divIcon({ className: '', html: '<div class="amb-badge">🚑</div>', iconSize: [34, 34], iconAnchor: [17, 17] });
     var ambMarker = null;
     var routeLine = null;
+    var animFrame = null;
+    var currentAmbPos = null;
+
+    function animateMarker(targetLat, targetLng, pLat, pLng) {
+      if (animFrame) cancelAnimationFrame(animFrame);
+      if (!ambMarker) {
+        ambMarker = L.marker([targetLat, targetLng], { icon: ambIcon }).addTo(map).bindPopup('Assigned Ambulance');
+        currentAmbPos = [targetLat, targetLng];
+        return;
+      }
+      var startPos = currentAmbPos || [targetLat, targetLng];
+      var startTime = performance.now();
+      var duration = 800;
+
+      function step(now) {
+        var t = Math.min(1, (now - startTime) / duration);
+        var eased = t * (2 - t);
+        var lat = startPos[0] + (targetLat - startPos[0]) * eased;
+        var lng = startPos[1] + (targetLng - startPos[1]) * eased;
+        currentAmbPos = [lat, lng];
+        ambMarker.setLatLng(currentAmbPos);
+        if (routeLine) {
+          routeLine.setLatLngs([currentAmbPos, [pLat, pLng]]);
+        }
+        if (t < 1) {
+          animFrame = requestAnimationFrame(step);
+        }
+      }
+      animFrame = requestAnimationFrame(step);
+    }
 
     window.updatePositions = function(pLat, pLng, dLat, dLng, hasDrv) {
       patientMarker.setLatLng([pLat, pLng]);
       if (hasDrv && typeof dLat === 'number' && typeof dLng === 'number') {
-        if (!ambMarker) {
-          ambMarker = L.marker([dLat, dLng], { icon: ambIcon }).addTo(map).bindPopup('Assigned Ambulance');
-        } else {
-          ambMarker.setLatLng([dLat, dLng]);
-        }
+        animateMarker(dLat, dLng, pLat, pLng);
         if (!routeLine) {
-          routeLine = L.polyline([[dLat, dLng], [pLat, pLng]], { color: '#2563EB', weight: 4, dashArray: '8, 6' }).addTo(map);
-        } else {
-          routeLine.setLatLngs([[dLat, dLng], [pLat, pLng]]);
+          routeLine = L.polyline([[dLat, dLng], [pLat, pLng]], { color: '#1D4ED8', weight: 4, dashArray: '8, 6' }).addTo(map);
         }
         var bounds = L.latLngBounds([[pLat, pLng], [dLat, dLng]]);
-        map.fitBounds(bounds, { padding: [42, 42], maxZoom: 16 });
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
       } else {
         map.setView([pLat, pLng], 15);
       }
@@ -101,7 +129,6 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
   </script>
 </body>
 </html>`;
-    // Intentionally initialize once; live updates use injectJavaScript below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -121,6 +148,29 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
     Linking.openURL(url).catch(() => {});
   };
 
+  if (fullBleed) {
+    return (
+      <View style={[styles.fullBleedWrapper, style]}>
+        <WebView<WebViewProps>
+          ref={webViewRef}
+          source={{ html: initialHtml }}
+          style={styles.webview}
+          javaScriptEnabled
+          domStorageEnabled
+        />
+        <TouchableOpacity
+          onPress={handleOpenExternalMaps}
+          accessibilityRole="button"
+          accessibilityLabel="Open route in external maps"
+          style={styles.floatingMapBtn}
+        >
+          <Ionicons name="open-outline" size={16} color="#1D4ED8" />
+          <Text allowFontScaling style={styles.openMapText}>Open Maps</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   const speedKmh =
     typeof driverLocation?.speedMps === 'number' && driverLocation.speedMps > 0
       ? Math.round(driverLocation.speedMps * 3.6)
@@ -135,16 +185,17 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
           borderColor: colors.cardBorder,
           borderRadius: borderRadius.lg,
         },
+        style,
       ]}
     >
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Ionicons name="navigate-circle" size={18} color="#2563EB" />
-          <Text style={[styles.title, { color: colors.text }]}>Live Ambulance Tracking</Text>
+          <Text allowFontScaling style={[styles.title, { color: colors.text }]}>Live Ambulance Tracking</Text>
         </View>
         <TouchableOpacity onPress={handleOpenExternalMaps} style={styles.openMapBtn}>
           <Ionicons name="open-outline" size={14} color="#2563EB" />
-          <Text style={styles.openMapText}>Maps</Text>
+          <Text allowFontScaling style={styles.openMapText}>Maps</Text>
         </TouchableOpacity>
       </View>
 
@@ -162,23 +213,23 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
       <View style={styles.telemetryRow}>
         {driverLocation ? (
           <>
-            <Text style={[styles.telemetryText, { color: colors.textSecondary }]}>
+            <Text allowFontScaling style={[styles.telemetryText, { color: colors.textSecondary }]}>
               {ambulanceNumber || driverName || 'Ambulance'}: {driverLocation.latitude.toFixed(5)},{' '}
               {driverLocation.longitude.toFixed(5)}
               {speedKmh !== null ? ` • ${speedKmh} km/h` : ''}
             </Text>
             {(etaMinutes !== null && etaMinutes !== undefined) ||
             (distanceKm !== null && distanceKm !== undefined) ? (
-              <Text style={styles.etaHighlight}>
-                {etaMinutes !== null && etaMinutes !== undefined ? `ETA ${etaMinutes} min` : ''}
+              <Text allowFontScaling style={styles.etaHighlight}>
+                {etaMinutes !== null && etaMinutes !== undefined ? `Ambulance is ${etaMinutes} min away` : ''}
                 {distanceKm !== null && distanceKm !== undefined
-                  ? ` • ${distanceKm.toFixed(1)} km away`
+                  ? ` • ${distanceKm.toFixed(1)} km`
                   : ''}
               </Text>
             ) : null}
           </>
         ) : (
-          <Text style={[styles.telemetryText, { color: colors.textSecondary }]}>
+          <Text allowFontScaling style={[styles.telemetryText, { color: colors.textSecondary }]}>
             Awaiting live GPS telemetry from assigned ambulance...
           </Text>
         )}
@@ -188,6 +239,25 @@ export const PatientLiveMapView: React.FC<PatientLiveMapViewProps> = ({
 };
 
 const styles = StyleSheet.create({
+  fullBleedWrapper: {
+    flex: 1,
+    position: 'relative',
+    backgroundColor: '#E5E7EB',
+  },
+  floatingMapBtn: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    elevation: 4,
+  },
   container: {
     borderWidth: 1,
     padding: 12,
@@ -219,8 +289,8 @@ const styles = StyleSheet.create({
   },
   openMapText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#2563EB',
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
   mapWrapper: {
     height: 220,
@@ -241,7 +311,7 @@ const styles = StyleSheet.create({
   etaHighlight: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#10B981',
+    color: '#15803D',
   },
 });
 

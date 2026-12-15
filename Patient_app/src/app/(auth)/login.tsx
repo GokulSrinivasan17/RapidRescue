@@ -30,8 +30,8 @@ export default function LoginScreen() {
   const { colors, borderRadius, spacing } = useTheme();
   const { login, isLoading, error, clearError } = useAuth();
 
-  const [identifier, setIdentifier] = useState('9876543210');
-  const [password, setPassword] = useState('pass123');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   const handleLogin = async () => {

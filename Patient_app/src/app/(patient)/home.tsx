@@ -1,250 +1,403 @@
-/**
- * RapidRescue Patient Emergency Home Screen (Phase 4)
- *
- * Requirements:
- * - Extremely simple layout
- * - Main element: 🚨 SOS
- * - Before SOS: "Press SOS for emergency ambulance"
- * - After SOS: "Emergency request in progress..."
- * - Prevent multiple SOS requests while the current emergency is active
- * - Zero login / registration requirements
- */
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
-  Alert,
+  Pressable,
+  Animated,
+  Vibration,
+  Modal,
+  useColorScheme,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '@/hooks/useTheme';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocation } from '@/hooks/useLocation';
 import { emergencyService } from '@/services/emergency.service';
 import { locationService } from '@/services/location.service';
-import { PulseDot } from '@/components/common/PulseDot';
+import {
+  useDesignTokens,
+  DSButton,
+  StatusChip,
+  Banner,
+  ConfirmDialog,
+} from '@/design-system';
+
+const HOLD_DURATION_MS = 1500;
+const CANCEL_COUNTDOWN_SECONDS = 5;
 
 export default function PatientHomeScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
   const { isAuthenticated, logout } = useAuth();
-  const [isEmergencyActive, setIsEmergencyActive] = useState(false);
+  const { colors, spacing, radii, typography } = useDesignTokens(useColorScheme());
+  const {
+    isFetching: isFetchingGps,
+    location,
+    error: gpsError,
+    errorMessage: gpsErrorMessage,
+    requestAndCapture: captureGps,
+  } = useLocation();
 
-  // Sync active emergency state
+  const [isEmergencyActive, setIsEmergencyActive] = useState(false);
+  const [isHolding, setIsHolding] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+
+  const holdAnim = useRef(new Animated.Value(0)).current;
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   useEffect(() => {
     setIsEmergencyActive(emergencyService.hasActiveEmergency());
+    void captureGps();
+  }, [captureGps]);
+
+  useEffect(() => {
+    if (location) {
+      emergencyService.setCachedLocation(location, null);
+    }
+  }, [location]);
+
+  const clearTimers = useCallback(() => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
   }, []);
 
-  const handleSosPress = () => {
-    // 6. Duplicate SOS prevention: ignore additional presses while active
+  useEffect(() => () => clearTimers(), [clearTimers]);
+
+  const dispatchEmergencyFlow = useCallback(() => {
+    setIsEmergencyActive(true);
+    locationService
+      .captureCurrentLocation()
+      .then((outcome) => {
+        if (outcome.success) {
+          emergencyService.setCachedLocation(outcome.location, outcome.address);
+        }
+      })
+      .catch(() => {});
+    router.push('/(emergency)/camera');
+  }, [router]);
+
+  const startCancelCountdown = useCallback(() => {
+    Vibration.vibrate([0, 80, 60, 120]);
+    setCountdown(CANCEL_COUNTDOWN_SECONDS);
+    let remaining = CANCEL_COUNTDOWN_SECONDS;
+
+    countdownTimerRef.current = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearTimers();
+        setCountdown(null);
+        dispatchEmergencyFlow();
+      } else {
+        setCountdown(remaining);
+      }
+    }, 1000);
+  }, [clearTimers, dispatchEmergencyFlow]);
+
+  const handlePressIn = () => {
     if (emergencyService.hasActiveEmergency() || isEmergencyActive) {
       router.push('/(emergency)/status');
       return;
     }
+    setIsHolding(true);
+    Vibration.vibrate(40);
+    holdAnim.setValue(0);
+    Animated.timing(holdAnim, {
+      toValue: 1,
+      duration: HOLD_DURATION_MS,
+      useNativeDriver: true,
+    }).start();
 
-    setIsEmergencyActive(true);
-
-    // 3. Initiate GPS location capture immediately in parallel with camera opening
-    locationService.captureCurrentLocation().then((outcome) => {
-      if (outcome.success) {
-        emergencyService.setCachedLocation(outcome.location, outcome.address);
-      }
-    }).catch(() => {
-      // Best-effort parallel capture; status screen handles location fallback safely
-    });
-
-    // 2. Open automated camera flow (Front -> Rear)
-    router.push('/(emergency)/camera');
+    holdTimerRef.current = setTimeout(() => {
+      setIsHolding(false);
+      startCancelCountdown();
+    }, HOLD_DURATION_MS);
   };
 
-  const handleSignOut = () => {
-    Alert.alert('Sign Out', 'Do you wish to sign out of this session?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign Out',
-        style: 'destructive',
-        onPress: async () => {
-          await logout();
-        },
-      },
-    ]);
+  const handlePressOut = () => {
+    if (!isHolding) return;
+    setIsHolding(false);
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    holdAnim.stopAnimation();
+    Animated.timing(holdAnim, {
+      toValue: 0,
+      duration: 150,
+      useNativeDriver: true,
+    }).start();
   };
+
+  const handleAbortCountdown = () => {
+    clearTimers();
+    setCountdown(null);
+    Vibration.vibrate(30);
+  };
+
+  const ringScale = holdAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.24],
+  });
+
+  const gpsChipLabel = isFetchingGps
+    ? 'ACQUIRING GPS...'
+    : location
+    ? `GPS LOCKED (±${Math.round(location.accuracy ?? 10)}m)`
+    : 'GPS UNAVAILABLE';
+
+  const gpsChipVariant = isFetchingGps ? 'warning' : location ? 'success' : 'danger';
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Minimal Top Header */}
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <View style={[styles.container, { paddingHorizontal: spacing.md, paddingVertical: spacing.sm }]}>
+        {/* Top Bar */}
         <View style={styles.topBar}>
-          <View style={styles.brandingRow}>
-            <View style={[styles.brandIcon, { backgroundColor: colors.primary }]}>
-              <Ionicons name="medkit" size={16} color="#FFFFFF" />
+          <View style={styles.brandRow}>
+            <View style={[styles.brandBadge, { backgroundColor: colors.primary, borderRadius: radii.sm }]}>
+              <Ionicons name="medkit" size={18} color="#FFFFFF" />
             </View>
-            <Text style={[styles.brandTitle, { color: colors.text }]}>RapidRescue</Text>
-          </View>
-
-          {isAuthenticated && (
-            <TouchableOpacity onPress={handleSignOut} style={styles.signOutBtn}>
-              <Ionicons name="log-out-outline" size={18} color={colors.textSecondary} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Primary SOS Action Container */}
-        <View style={styles.centerContainer}>
-          <View style={styles.statusIndicator}>
-            <PulseDot color={isEmergencyActive ? colors.primary : colors.success} size={8} />
-            <Text style={[styles.statusText, { color: isEmergencyActive ? colors.primary : colors.success }]}>
-              {isEmergencyActive ? 'Emergency Active' : 'Emergency System Ready'}
+            <Text allowFontScaling style={[typography.h3, { color: colors.text }]}>
+              RapidRescue
             </Text>
           </View>
 
-          {/* Primary SOS Button */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={handleSosPress}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+            <TouchableOpacity
+              onPress={() => router.push('/(patient)/onboarding')}
+              accessibilityRole="button"
+              accessibilityLabel="Permissions setup"
+              style={styles.iconBtn}
+            >
+              <Ionicons name="shield-checkmark-outline" size={22} color={colors.textSecondary} />
+            </TouchableOpacity>
+            {isAuthenticated ? (
+              <TouchableOpacity
+                onPress={() => setShowSignOutConfirm(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Sign out"
+                style={styles.iconBtn}
+              >
+                <Ionicons name="log-out-outline" size={22} color={colors.textSecondary} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+
+        {/* GPS Lock & Error Banner */}
+        <View style={{ alignItems: 'center', marginTop: spacing.xs }}>
+          <StatusChip label={gpsChipLabel} variant={gpsChipVariant} />
+        </View>
+
+        {gpsError && !location ? (
+          <View style={{ marginTop: spacing.sm }}>
+            <Banner
+              variant="error"
+              message={gpsErrorMessage || 'GPS unavailable. Enable Location to send exact coordinates.'}
+              actionLabel="Retry GPS"
+              onAction={() => void captureGps()}
+            />
+          </View>
+        ) : null}
+
+        {/* Center One-Handed Hold-to-SOS Control */}
+        <View style={styles.centerZone}>
+          <View style={styles.ringContainer}>
+            <Animated.View
+              style={[
+                styles.outerRing,
+                {
+                  borderColor: colors.primary,
+                  opacity: isHolding ? 0.55 : 0.18,
+                  transform: [{ scale: ringScale }],
+                },
+              ]}
+            />
+            <Pressable
+              onPressIn={handlePressIn}
+              onPressOut={handlePressOut}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isEmergencyActive ? 'View active emergency' : 'Hold for 1.5 seconds to trigger SOS'
+              }
+              accessibilityHint="Press and hold for 1.5 seconds to request an emergency ambulance"
+              style={({ pressed }) => [
+                styles.sosButton,
+                {
+                  backgroundColor: pressed || isHolding ? colors.primaryPressed : colors.primary,
+                },
+              ]}
+            >
+              <Ionicons name="medical" size={48} color="#FFFFFF" />
+              <Text allowFontScaling style={styles.sosLabel}>
+                {isEmergencyActive ? 'ACTIVE' : 'HOLD SOS'}
+              </Text>
+              <Text allowFontScaling style={styles.sosSubLabel}>
+                {isEmergencyActive
+                  ? 'Tap to open live map'
+                  : isHolding
+                  ? 'Keep holding...'
+                  : 'Hold 1.5 sec'}
+              </Text>
+            </Pressable>
+          </View>
+
+          <Text
+            allowFontScaling
+            style={[typography.h3, { color: colors.text, textAlign: 'center', marginTop: spacing.lg }]}
+          >
+            {isEmergencyActive ? 'Emergency in progress' : 'Need an Ambulance?'}
+          </Text>
+          <Text
+            allowFontScaling
             style={[
-              styles.sosCircle,
-              {
-                backgroundColor: '#DC2626',
-                shadowColor: '#DC2626',
-                opacity: isEmergencyActive ? 0.85 : 1,
-              },
+              typography.bodySmall,
+              { color: colors.textSecondary, textAlign: 'center', marginTop: spacing.xs, maxWidth: 300 },
             ]}
           >
-            <View style={styles.sosInnerBorder}>
-              <Ionicons name="medical" size={54} color="#FFFFFF" />
-              <Text style={styles.sosText}>SOS</Text>
-              {isEmergencyActive && (
-                <Text style={styles.sosActiveSubtext}>ACTIVE</Text>
-              )}
-            </View>
-          </TouchableOpacity>
-
-          {/* Before SOS vs After SOS Status Messages */}
-          <Text style={[styles.instructionText, { color: isEmergencyActive ? colors.primary : colors.text }]}>
             {isEmergencyActive
-              ? 'Emergency request in progress...'
-              : 'Press SOS for emergency ambulance'}
-          </Text>
-
-          <Text style={[styles.subInstructionText, { color: colors.textSecondary }]}>
-            {isEmergencyActive
-              ? 'Photos and GPS location are being processed.'
-              : 'Tap once. Emergency photos and location are gathered automatically.'}
+              ? 'Tap the button above to track your assigned ambulance.'
+              : 'Press and hold for 1.5s. A 5-second cancel countdown lets you abort accidental holds.'}
           </Text>
         </View>
-      </ScrollView>
+
+        {/* Bottom One-Handed Quick Navigation */}
+        <View
+          style={[
+            styles.bottomBar,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderRadius: radii.lg,
+              padding: spacing.xs,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            style={styles.navItem}
+            onPress={() => router.push('/(patient)/profile')}
+            accessibilityRole="button"
+            accessibilityLabel="Medical profile"
+          >
+            <Ionicons name="person-circle-outline" size={22} color={colors.text} />
+            <Text allowFontScaling style={[typography.caption, { color: colors.text }]}>Profile</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.navItem}
+            onPress={() => router.push('/(patient)/contacts')}
+            accessibilityRole="button"
+            accessibilityLabel="Emergency contacts"
+          >
+            <Ionicons name="people-outline" size={22} color={colors.text} />
+            <Text allowFontScaling style={[typography.caption, { color: colors.text }]}>Contacts</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.navItem}
+            onPress={() => router.push('/(patient)/history')}
+            accessibilityRole="button"
+            accessibilityLabel="Emergency history"
+          >
+            <Ionicons name="time-outline" size={22} color={colors.text} />
+            <Text allowFontScaling style={[typography.caption, { color: colors.text }]}>History</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* 5-Second Accidental-Hold Cancel Countdown Modal */}
+      <Modal visible={countdown !== null} transparent animationType="fade">
+        <View style={[styles.countdownOverlay, { backgroundColor: colors.overlay }]}>
+          <View
+            style={[
+              styles.countdownCard,
+              { backgroundColor: colors.surface, borderRadius: radii.xl, padding: spacing.lg },
+            ]}
+          >
+            <Text allowFontScaling style={[typography.h2, { color: colors.primary, textAlign: 'center' }]}>
+              Dispatching SOS in {countdown}s
+            </Text>
+            <Text
+              allowFontScaling
+              style={[
+                typography.bodySmall,
+                { color: colors.textSecondary, textAlign: 'center', marginTop: spacing.xs },
+              ]}
+            >
+              Your GPS location and emergency contacts will be alerted automatically.
+            </Text>
+            <DSButton
+              title={`CANCEL SOS (${countdown}s)`}
+              variant="danger"
+              onPress={handleAbortCountdown}
+              style={{ marginTop: spacing.lg }}
+              accessibilityLabel="Cancel SOS countdown"
+            />
+            <DSButton
+              title="Send Now"
+              variant="ghost"
+              onPress={() => {
+                clearTimers();
+                setCountdown(null);
+                dispatchEmergencyFlow();
+              }}
+              style={{ marginTop: spacing.sm }}
+            />
+          </View>
+        </View>
+      </Modal>
+
+      <ConfirmDialog
+        visible={showSignOutConfirm}
+        title="Sign Out"
+        message="Do you wish to sign out of this RapidRescue session?"
+        confirmLabel="Sign Out"
+        destructive
+        onConfirm={async () => {
+          setShowSignOutConfirm(false);
+          await logout();
+        }}
+        onCancel={() => setShowSignOutConfirm(false)}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
+  safe: { flex: 1 },
+  container: { flex: 1, justifyContent: 'space-between' },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  brandBadge: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  centerZone: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  ringContainer: { width: 244, height: 244, alignItems: 'center', justifyContent: 'center' },
+  outerRing: {
+    position: 'absolute',
+    width: 236,
+    height: 236,
+    borderRadius: 118,
+    borderWidth: 6,
   },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-  },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  sosButton: {
+    width: 210,
+    height: 210,
+    borderRadius: 105,
     alignItems: 'center',
-    paddingVertical: 8,
-  },
-  brandingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  brandIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
     justifyContent: 'center',
-    alignItems: 'center',
+    elevation: 10,
   },
-  brandTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  signOutBtn: {
-    padding: 6,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 40,
-  },
-  statusIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 36,
-  },
-  statusText: {
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  sosCircle: {
-    width: 230,
-    height: 230,
-    borderRadius: 115,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 22,
-    elevation: 12,
-    marginBottom: 36,
-  },
-  sosInnerBorder: {
-    width: 204,
-    height: 204,
-    borderRadius: 102,
-    borderWidth: 2.5,
-    borderColor: 'rgba(255,255,255,0.45)',
-    borderStyle: 'dashed',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sosText: {
-    fontSize: 42,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    letterSpacing: 2,
-    marginTop: 4,
-  },
-  sosActiveSubtext: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 1.5,
-    marginTop: 2,
-  },
-  instructionText: {
-    fontSize: 18,
-    fontWeight: '800',
-    textAlign: 'center',
-    marginBottom: 8,
-    maxWidth: 280,
-  },
-  subInstructionText: {
-    fontSize: 13,
-    textAlign: 'center',
-    maxWidth: 270,
-    lineHeight: 18,
-  },
+  sosLabel: { color: '#FFFFFF', fontSize: 28, fontWeight: '900', letterSpacing: 1.5, marginTop: 4 },
+  sosSubLabel: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '700', marginTop: 2 },
+  bottomBar: { flexDirection: 'row', borderWidth: 1, justifyContent: 'space-around' },
+  navItem: { minHeight: 52, minWidth: 72, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  countdownOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  countdownCard: { width: '100%', maxWidth: 360 },
 });
