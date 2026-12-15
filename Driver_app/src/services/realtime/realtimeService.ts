@@ -43,6 +43,7 @@ class RealtimeService implements IRealtimeService {
   private socket: WebSocket | null = null;
   private shouldReconnect: boolean = false;
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectAttempts: number = 0;
   private maxReconnectAttempts: number = 10;
   private baseReconnectDelayMs: number = 2000;
@@ -111,6 +112,7 @@ class RealtimeService implements IRealtimeService {
 
       this.socket.onopen = () => {
         this.reconnectAttempts = 0;
+        this.startHeartbeat();
         this.setConnectionState(true);
       };
 
@@ -123,6 +125,7 @@ class RealtimeService implements IRealtimeService {
       };
 
       this.socket.onclose = (event) => {
+        this.stopHeartbeat();
         this.setConnectionState(false);
         this.socket = null;
 
@@ -155,10 +158,12 @@ class RealtimeService implements IRealtimeService {
       return;
     }
 
-    const delay = Math.min(
+    const baseDelay = Math.min(
       this.baseReconnectDelayMs * Math.pow(1.5, this.reconnectAttempts),
       this.maxReconnectDelayMs
     );
+    const jitterMultiplier = 0.75 + Math.random() * 0.5;
+    const delay = Math.round(baseDelay * jitterMultiplier);
     this.reconnectAttempts += 1;
 
     this.reconnectTimeout = setTimeout(() => {
@@ -172,6 +177,26 @@ class RealtimeService implements IRealtimeService {
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
+    }
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+        try {
+          this.socket.send('PING');
+        } catch {
+          // Safe send
+        }
+      }
+    }, 25000);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
     }
   }
 
@@ -510,6 +535,7 @@ class RealtimeService implements IRealtimeService {
   async disconnect(): Promise<void> {
     this.shouldReconnect = false;
     this.clearReconnectTimer();
+    this.stopHeartbeat();
 
     if (this.socket) {
       try {

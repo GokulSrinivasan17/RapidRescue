@@ -82,6 +82,7 @@ export default function EmergencyStatusScreen() {
   >('preparing');
   const [dispatchRecord, setDispatchRecord] = useState<EmergencyRecord | null>(null);
   const [dispatchErrorMessage, setDispatchErrorMessage] = useState<string | null>(null);
+  const [isServerWaking, setIsServerWaking] = useState(false);
 
   // Live Responder & Telemetry state
   const [assignedDriver, setAssignedDriver] = useState<{
@@ -176,6 +177,20 @@ export default function EmergencyStatusScreen() {
     }
   }, [locationResolved, triggerAutoDispatch]);
 
+  // Show cold-start "waking up server" indicator if dispatch takes > 4s
+  useEffect(() => {
+    if (dispatchStatus !== 'sending') {
+      setIsServerWaking(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (isMounted.current) {
+        setIsServerWaking(true);
+      }
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [dispatchStatus]);
+
   // 3. Connect to real-time WebSocket when emergency is dispatched
   useEffect(() => {
     if (dispatchStatus === 'dispatched' && dispatchRecord?.id) {
@@ -247,12 +262,25 @@ export default function EmergencyStatusScreen() {
         }
       );
 
+      const unsubAck = webSocketService.subscribe('CONNECTION_ACK', () => {
+        void emergencyService.getEmergencyStatus(dispatchRecord.id).then((res) => {
+          const remoteStatus = res?.status || res?.data?.status;
+          if (!isMounted.current || !remoteStatus) return;
+          if (remoteStatus === 'COMPLETED') setLifecycleStatus('COMPLETED');
+          else if (remoteStatus === 'CANCELLED') setLifecycleStatus('CANCELLED');
+          else if (remoteStatus === 'ACCEPTED' || remoteStatus === 'ASSIGNED') {
+            setLifecycleStatus((prev) => (prev === 'EN_ROUTE' ? prev : 'DRIVER_ASSIGNED'));
+          }
+        });
+      });
+
       return () => {
         unsubAssigned();
         unsubLocation();
         unsubEta();
         unsubCompleted();
         unsubCancelled();
+        unsubAck();
         webSocketService.disconnect();
       };
     }
@@ -342,6 +370,8 @@ export default function EmergencyStatusScreen() {
             ? 'Your dedicated driver and ambulance unit have been dispatched to your exact GPS coordinates.'
             : dispatchStatus === 'dispatched'
             ? 'Emergency response coordinators have received your location and photos. Searching eligible ambulances...'
+            : isServerWaking
+            ? 'Waking up emergency server... Please stay on this screen.'
             : 'Gathering emergency data automatically. No action needed.'}
         </Text>
 

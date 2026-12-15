@@ -130,6 +130,7 @@ class EmergencyService {
 
     this.isDispatching = true;
     this.capturedData = data;
+    const idempotencyKey = `sos_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
     let attempt = 0;
     let lastError = 'Failed to submit emergency dispatch';
@@ -137,7 +138,7 @@ class EmergencyService {
     while (attempt < MAX_DISPATCH_RETRIES) {
       attempt++;
       try {
-        const record = await this.performDispatchAttempt(data, patientId, attempt);
+        const record = await this.performDispatchAttempt(data, patientId, attempt, idempotencyKey);
         this.activeEmergency = record;
         this.isDispatching = false;
         await storageService.setItem(STORAGE_KEYS.ACTIVE_EMERGENCY_ID, record.id);
@@ -169,7 +170,8 @@ class EmergencyService {
   private async performDispatchAttempt(
     data: EmergencyCaptureData,
     fallbackPatientId: string,
-    _attemptNumber: number
+    _attemptNumber: number,
+    idempotencyKey?: string
   ): Promise<EmergencyRecord> {
     const timestamp = data.timestamp || new Date().toISOString();
 
@@ -281,6 +283,9 @@ class EmergencyService {
     const headers: Record<string, string> = {};
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
+    }
+    if (idempotencyKey) {
+      headers['Idempotency-Key'] = idempotencyKey;
     }
 
     const endpointUrl = `${Config.apiBaseUrl}/emergencies`;

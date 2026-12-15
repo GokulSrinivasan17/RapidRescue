@@ -30,6 +30,7 @@ export class WebSocketService implements IWebSocketService {
   private reconnectAttempts: number = 0;
   private maxReconnectAttempts: number = 6;
   private reconnectTimer: any = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private shouldReconnect: boolean = true;
   private baseReconnectDelayMs: number = 1000;
   private maxReconnectDelayMs: number = 15000;
@@ -71,6 +72,7 @@ export class WebSocketService implements IWebSocketService {
       this.socket.onopen = () => {
         this.connected = true;
         this.reconnectAttempts = 0;
+        this.startHeartbeat();
         this.notifyListeners('CONNECTION_ACK', {
           emergencyId: this.emergencyId,
           status: 'CONNECTED',
@@ -99,6 +101,7 @@ export class WebSocketService implements IWebSocketService {
 
       this.socket.onclose = (event) => {
         this.connected = false;
+        this.stopHeartbeat();
         this.socket = null;
 
         // Code 1008 is policy violation (e.g. invalid token), don't loop reconnect
@@ -127,10 +130,11 @@ export class WebSocketService implements IWebSocketService {
       return;
     }
 
-    const delay = Math.min(
+    const baseDelay = Math.min(
       this.baseReconnectDelayMs * Math.pow(1.5, this.reconnectAttempts),
       this.maxReconnectDelayMs
     );
+    const delay = Math.round(baseDelay * (0.75 + Math.random() * 0.5));
     this.reconnectAttempts += 1;
 
     this.reconnectTimer = setTimeout(() => {
@@ -144,6 +148,26 @@ export class WebSocketService implements IWebSocketService {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+        try {
+          this.socket.send('PING');
+        } catch {
+          // Safe send
+        }
+      }
+    }, 25000);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
     }
   }
 
@@ -184,6 +208,7 @@ export class WebSocketService implements IWebSocketService {
   disconnect(): void {
     this.shouldReconnect = false;
     this.clearReconnectTimer();
+    this.stopHeartbeat();
 
     if (this.socket) {
       try {

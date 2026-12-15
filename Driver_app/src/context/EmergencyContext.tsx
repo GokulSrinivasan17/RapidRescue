@@ -196,10 +196,38 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       realtimeService.disconnect();
     }
 
+    const unsubscribeConn = realtimeService.onConnectionChange((connected) => {
+      if (connected && session?.role === 'DRIVER' && session.token) {
+        void emergencyService
+          .getActiveEmergency(session.driverId)
+          .then((active) => {
+            if (active && active.status === 'ACCEPTED') {
+              setCurrentRequest(active);
+              setRequestStatus('ACCEPTED');
+              setAvailability('BUSY');
+              if (active.pickupLocation) {
+                setPatientLocation(active.pickupLocation);
+              }
+            } else if (!active && requestStatusRef.current === 'ACCEPTED') {
+              setCurrentRequest(null);
+              setPatientLocation(null);
+              setRequestStatus('NONE');
+              if (dutyStatusRef.current === 'ONLINE') {
+                setAvailability('AVAILABLE');
+              }
+            }
+          })
+          .catch(() => {
+            // Safe resync fallback
+          });
+      }
+    });
+
     return () => {
+      unsubscribeConn();
       realtimeService.disconnect();
     };
-  }, [session?.role, verificationStatus, dutyStatus, session?.token]);
+  }, [session?.role, verificationStatus, dutyStatus, session?.token, session?.driverId]);
 
   /**
    * Rehydrate active assigned emergency from database on session mount
