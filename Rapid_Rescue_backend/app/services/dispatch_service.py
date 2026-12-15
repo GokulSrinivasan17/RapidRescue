@@ -12,9 +12,12 @@ from app.models.driver_location import DriverLocation
 from app.models.emergency import Emergency, EmergencyStatus
 from app.models.emergency_response import EmergencyResponse, ResponseAction
 from app.models.ambulance import Ambulance
+from app.models.telemetry import ETAPredictionLog
 from app.utils.distance import haversine_distance_km
 from app.websocket.manager import manager as ws_manager
 from app.services.eta_service import ETAService
+from app.services.push_service import PushService
+from app.services.routing_service import RoutingService
 
 logger = logging.getLogger("dispatch_service")
 
@@ -75,8 +78,18 @@ class DispatchService:
                 "distance_km": dist_km,
             })
 
-        # Sort candidate drivers by distance ascending
+        # Pre-sort by Haversine distance, then rank top 5 by road route-ETA
         candidates.sort(key=lambda c: c["distance_km"])
+        for cand in candidates[:5]:
+            loc = cand["location"]
+            route = await RoutingService.get_route(loc.latitude, loc.longitude, pickup_lat, pickup_lon)
+            cand["route_eta_minutes"] = route.duration_minutes
+            cand["distance_km"] = route.distance_km
+            cand["route_provider"] = route.provider
+
+        candidates.sort(
+            key=lambda c: (c.get("route_eta_minutes", float("inf")), c["distance_km"])
+        )
         return candidates
 
     @staticmethod
@@ -101,13 +114,49 @@ class DispatchService:
         resp_stmt = select(EmergencyResponse.driver_id).where(EmergencyResponse.request_id == emergency_id_str)
         responded_driver_ids = set((await db.execute(resp_stmt)).scalars().all())
 
+        # Also skip drivers who rejected/timed out another emergency within the last 30s
+        cooldown_cutoff = datetime.now(timezone.utc) - timedelta(seconds=30)
+        recent_skip_stmt = select(EmergencyResponse.driver_id).where(
+            EmergencyResponse.action.in_([ResponseAction.REJECT.value, ResponseAction.TIMEOUT.value]),
+            EmergencyResponse.response_timestamp >= cooldown_cutoff,
+        )
+        recently_declined_ids = set((await db.execute(recent_skip_stmt)).scalars().all())
+
         all_candidates = await DispatchService.find_eligible_candidates(
             db=db,
             pickup_lat=emergency.latitude,
             pickup_lon=emergency.longitude,
         )
 
-        eligible_candidates = [c for c in all_candidates if c["driver"].id not in responded_driver_ids]
+        eligible_candidates = [
+            c
+            for c in all_candidates
+            if c["driver"].id not in responded_driver_ids and c["driver"].id not in recently_declined_ids
+        ]
+
+        if len(responded_driver_ids) >= 3 or (len(responded_driver_ids) > 0 and not eligible_candidates):
+            emergency.current_candidate_driver_id = None
+            emergency.response_deadline = None
+            emergency.status = EmergencyStatus.UNASSIGNED.value
+            await db.commit()
+
+            unassigned_payload = {
+                "emergencyId": emergency_id_str,
+                "status": EmergencyStatus.UNASSIGNED.value,
+                "priority": emergency.priority or "CRITICAL",
+                "latitude": emergency.latitude,
+                "longitude": emergency.longitude,
+                "failedAttempts": len(responded_driver_ids),
+            }
+            await ws_manager.send_event_to_admin("EMERGENCY_UNASSIGNED", unassigned_payload)
+            await PushService.send_to_role(
+                db=db,
+                role="ADMIN",
+                title="Unassigned Emergency Alert",
+                body=f"Emergency {emergency_id_str[:8]} could not be assigned after {len(responded_driver_ids)} attempts.",
+                data=unassigned_payload,
+            )
+            return None
 
         if not eligible_candidates:
             emergency.current_candidate_driver_id = None
@@ -118,6 +167,8 @@ class DispatchService:
         top_candidate = eligible_candidates[0]
         driver: Driver = top_candidate["driver"]
         dist_km: float = top_candidate["distance_km"]
+        route_eta: Optional[float] = top_candidate.get("route_eta_minutes")
+        route_provider: str = top_candidate.get("route_provider", "ML_FALLBACK")
 
         priority_upper = (emergency.priority or "CRITICAL").upper()
         timeout_seconds = TIMEOUT_PRIORITY_MAP.get(priority_upper, 60)
@@ -128,16 +179,26 @@ class DispatchService:
         emergency.current_candidate_driver_id = driver.id
         emergency.dispatch_offered_at = now
         emergency.response_deadline = deadline
-        await db.commit()
 
-        # Compute optional ETA via ML model if traffic/speed inputs are provided
-        eta_minutes = ETAService.predict_eta_safe(
+        # Use route-ETA as baseline; fall back to ML ETAService
+        eta_minutes = route_eta or ETAService.predict_eta_safe(
             distance_km=dist_km,
             traffic_level=traffic_level,
             avg_speed_kmh=avg_speed_kmh,
             hour=now.hour,
             day_of_week=now.weekday(),
         )
+        if eta_minutes is not None:
+            db.add(
+                ETAPredictionLog(
+                    emergency_id=emergency.id,
+                    driver_id=driver.id,
+                    provider=route_provider,
+                    predicted_eta_minutes=float(eta_minutes),
+                    predicted_distance_km=float(dist_km),
+                )
+            )
+        await db.commit()
 
         # Send WebSocket offer notification to candidate driver with complete details
         created_at_iso = emergency.created_at.isoformat() if emergency.created_at else now.isoformat()
@@ -179,6 +240,14 @@ class DispatchService:
             driver_id=driver.id,
             event_type="EMERGENCY_DISPATCH",
             data=ws_payload,
+        )
+        await PushService.send_to_user(
+            db=db,
+            user_id=driver.id,
+            role="DRIVER",
+            title=f"🚨 {priority_upper} Emergency Dispatch",
+            body=f"Patient {round(dist_km, 1)} km away • Respond within {timeout_seconds}s",
+            data={"emergencyId": emergency_id_str, "type": "EMERGENCY_DISPATCH"},
         )
 
         # Schedule automatic background timeout task
@@ -386,6 +455,14 @@ class DispatchService:
             await ws_manager.send_event_to_patient(key=request_id_str, event_type="DRIVER_ASSIGNED", data=driver_assigned_payload)
             if emergency.patient_id:
                 await ws_manager.send_event_to_patient(key=emergency.patient_id, event_type="DRIVER_ASSIGNED", data=driver_assigned_payload)
+                await PushService.send_to_user(
+                    db=db,
+                    user_id=emergency.patient_id,
+                    role="PATIENT",
+                    title="🚑 Ambulance Assigned",
+                    body=f"{driver.full_name} is on the way.",
+                    data={"emergencyId": request_id_str, "type": "DRIVER_ASSIGNED"},
+                )
 
             # 2. Send PATIENT_LOCATION event to Driver WebSocket
             patient_loc_payload = {

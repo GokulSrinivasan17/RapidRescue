@@ -21,6 +21,7 @@ from app.api import (
     websocket_router,
     ambulance_router,
     patient_router,
+    devices_router,
 )
 from app.services.admin_service import AdminService
 from app.utils.logging_config import configure_structured_logging, init_sentry_if_configured
@@ -134,6 +135,7 @@ app.include_router(dispatch_router)
 app.include_router(websocket_router)
 app.include_router(ambulance_router)
 app.include_router(patient_router)
+app.include_router(devices_router)
 
 
 

@@ -13,9 +13,12 @@ class ConnectionManager:
         self.active_connections: Dict[str, WebSocket] = {}
         # Maps emergency_id or patient_id -> Set[WebSocket]
         self.patient_connections: Dict[str, Set[WebSocket]] = {}
+        # Active Admin dashboard WebSockets
+        self.admin_connections: Set[WebSocket] = set()
         # Heartbeat last-seen timestamps (epoch seconds)
         self.driver_last_seen: Dict[str, float] = {}
         self.patient_last_seen: Dict[WebSocket, float] = {}
+        self.admin_last_seen: Dict[WebSocket, float] = {}
 
     async def connect(self, driver_id: str, websocket: WebSocket):
         await websocket.accept()
@@ -145,6 +148,31 @@ class ConnectionManager:
             except Exception as e:
                 logger.error(f"Error broadcasting WS event to {driver_id}: {e}")
                 self.disconnect(driver_id)
+
+    async def connect_admin(self, websocket: WebSocket) -> None:
+        await websocket.accept()
+        self.admin_connections.add(websocket)
+        self.admin_last_seen[websocket] = time.monotonic()
+
+    def disconnect_admin(self, websocket: WebSocket) -> None:
+        self.admin_connections.discard(websocket)
+        self.admin_last_seen.pop(websocket, None)
+
+    def touch_admin(self, websocket: WebSocket) -> None:
+        self.admin_last_seen[websocket] = time.monotonic()
+
+    async def send_event_to_admin(self, event_type: str, data: dict) -> int:
+        if not self.admin_connections:
+            return 0
+        msg = json.dumps({"type": event_type, "event": event_type, "data": data})
+        sent = 0
+        for ws in list(self.admin_connections):
+            try:
+                await ws.send_text(msg)
+                sent += 1
+            except Exception:
+                self.disconnect_admin(ws)
+        return sent
 
 
 manager = ConnectionManager()

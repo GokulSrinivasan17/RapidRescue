@@ -17,6 +17,7 @@ class EmergencyStatus(str, enum.Enum):
     PATIENT_PICKED = "PATIENT_PICKED"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
+    UNASSIGNED = "UNASSIGNED"
 
 
 class Emergency(Base):

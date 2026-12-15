@@ -160,3 +160,39 @@ async def patient_websocket_endpoint(
     except Exception as e:
         logger.error(f"WebSocket error for patient {sub_key_str}: {e}")
         ws_manager.disconnect_patient(sub_key_str, websocket)
+
+
+@router.websocket("/ws/admin")
+async def admin_websocket_endpoint(
+    websocket: WebSocket,
+    token: Optional[str] = Query(None),
+):
+    if not token:
+        auth_header = websocket.headers.get("authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ", 1)[1]
+
+    if not token:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    try:
+        payload = decode_access_token(token)
+        if str(payload.get("role") or "").upper() != "ADMIN":
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+    except Exception:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    await ws_manager.connect_admin(websocket)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            ws_manager.touch_admin(websocket)
+            if data.strip().upper() == "PING" or '"PING"' in data:
+                await ws_manager.send_pong(websocket)
+    except WebSocketDisconnect:
+        ws_manager.disconnect_admin(websocket)
+    except Exception:
+        ws_manager.disconnect_admin(websocket)

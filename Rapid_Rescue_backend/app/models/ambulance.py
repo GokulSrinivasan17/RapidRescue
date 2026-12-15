@@ -21,3 +21,4 @@ class Ambulance(Base):
     ambulance_type: Mapped[str] = mapped_column(String(50), default=AmbulanceType.BLS.value, nullable=False)
     equipment_capabilities: Mapped[dict | list | None] = mapped_column(JSON, nullable=True)
     hospital_affiliation: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    availability_status: Mapped[str] = mapped_column(String(50), default="AVAILABLE", nullable=False)
