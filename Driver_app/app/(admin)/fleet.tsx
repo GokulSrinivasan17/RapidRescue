@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, StyleSheet, ScrollView, useColorScheme } from 'react-native';
+import { View, Text, TextInput, Modal, StyleSheet, ScrollView, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -29,6 +29,12 @@ export default function AdminFleetScreen() {
   const [regNumber, setRegNumber] = useState('');
   const [ambType, setAmbType] = useState('ALS');
   const [driverId, setDriverId] = useState('');
+
+  const [editingItem, setEditingItem] = useState<AdminAmbulanceItem | null>(null);
+  const [editReg, setEditReg] = useState('');
+  const [editType, setEditType] = useState('');
+  const [editDriverId, setEditDriverId] = useState('');
+  const [editHospital, setEditHospital] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -79,6 +85,37 @@ export default function AdminFleetScreen() {
       setFleet((prev) => prev.map((a) => (a.id === item.id ? updated : a)));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to update availability.');
+    }
+  };
+
+  const openEditModal = (item: AdminAmbulanceItem) => {
+    setEditingItem(item);
+    setEditReg(item.registrationNumber);
+    setEditType(item.ambulanceType);
+    setEditDriverId(item.driverId || '');
+    setEditHospital(item.hospitalAffiliation || '');
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingItem || !editReg.trim()) {
+      setError('Registration number cannot be empty.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await adminOperationsService.updateAmbulance(editingItem.id, {
+        registrationNumber: editReg.trim(),
+        ambulanceType: editType.trim() || 'BLS',
+        driverId: editDriverId.trim(),
+        hospitalAffiliation: editHospital.trim(),
+      });
+      setFleet((prev) => prev.map((a) => (a.id === editingItem.id ? updated : a)));
+      setEditingItem(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to update ambulance.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -160,16 +197,66 @@ export default function AdminFleetScreen() {
                   variant={item.availabilityStatus === 'AVAILABLE' ? 'success' : 'warning'}
                 />
               </View>
-              <DSButton
-                title={item.availabilityStatus === 'AVAILABLE' ? 'Set In Maintenance' : 'Mark Available'}
-                variant="ghost"
-                onPress={() => void handleToggleMaintenance(item)}
-                style={{ marginTop: spacing.sm }}
-              />
+              <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+                <DSButton
+                  title="Edit / Assign Driver"
+                  variant="ghost"
+                  onPress={() => openEditModal(item)}
+                  style={{ flex: 1 }}
+                />
+                <DSButton
+                  title={item.availabilityStatus === 'AVAILABLE' ? 'Set Maintenance' : 'Mark Available'}
+                  variant="ghost"
+                  onPress={() => void handleToggleMaintenance(item)}
+                  style={{ flex: 1 }}
+                />
+              </View>
             </DSCard>
           ))
         )}
       </ScrollView>
+
+      <Modal visible={Boolean(editingItem)} transparent animationType="slide" onRequestClose={() => setEditingItem(null)}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.lg }]}>
+            <Text allowFontScaling style={[typography.h3, { color: colors.text, marginBottom: spacing.sm }]}>
+              Edit Ambulance & Assign Driver
+            </Text>
+            <TextInput
+              value={editReg}
+              onChangeText={setEditReg}
+              placeholder="Registration Number"
+              placeholderTextColor={colors.textMuted}
+              style={inputStyle}
+            />
+            <TextInput
+              value={editType}
+              onChangeText={setEditType}
+              placeholder="Type (ALS / BLS / PATIENT_TRANSPORT)"
+              placeholderTextColor={colors.textMuted}
+              style={[...inputStyle, { marginTop: spacing.sm }]}
+            />
+            <TextInput
+              value={editDriverId}
+              onChangeText={setEditDriverId}
+              placeholder="Assigned Driver ID (blank to unassign)"
+              placeholderTextColor={colors.textMuted}
+              style={[...inputStyle, { marginTop: spacing.sm }]}
+            />
+            <TextInput
+              value={editHospital}
+              onChangeText={setEditHospital}
+              placeholder="Hospital Affiliation (optional)"
+              placeholderTextColor={colors.textMuted}
+              style={[...inputStyle, { marginTop: spacing.sm }]}
+            />
+            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
+              <DSButton title="Cancel" variant="ghost" onPress={() => setEditingItem(null)} style={{ flex: 1 }} />
+              <DSButton title="Save" onPress={handleSaveEdit} loading={saving} style={{ flex: 1 }} />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -179,4 +266,6 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   input: { borderWidth: 1, fontSize: 16, minHeight: 48 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  modalCard: { width: '100%', maxWidth: 400 },
 });
