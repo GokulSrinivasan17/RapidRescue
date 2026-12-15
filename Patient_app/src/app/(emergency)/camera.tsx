@@ -49,7 +49,7 @@ const SENSOR_STABILIZATION_DELAY_MS = 350;
 
 export default function EmergencyCameraScreen() {
   const router = useRouter();
-  const { colors, borderRadius } = useTheme();
+  const { borderRadius } = useTheme();
 
   // State Machine
   const [state, setState] = useState<CameraAutomationState>('IDLE');
@@ -191,8 +191,11 @@ export default function EmergencyCameraScreen() {
   // 5. FRONT_CAPTURED -> Switch to Rear Camera
   useEffect(() => {
     if (state === 'FRONT_CAPTURED') {
-      setFacing('back');
-      setState('INITIALIZING_REAR');
+      queueMicrotask(() => {
+        if (!isMountedRef.current) return;
+        setFacing('back');
+        setState('INITIALIZING_REAR');
+      });
     }
   }, [state]);
 
@@ -276,14 +279,17 @@ export default function EmergencyCameraScreen() {
   useEffect(() => {
     if (state === 'REAR_CAPTURED') {
       console.log('CAMERA_FLOW_COMPLETE');
-      setState('COMPLETE');
+      queueMicrotask(() => {
+        if (!isMountedRef.current) return;
+        setState('COMPLETE');
 
-      router.replace({
-        pathname: '/(emergency)/status',
-        params: {
-          frontPhotoUri: frontPhotoUriRef.current ?? undefined,
-          rearPhotoUri: rearPhotoUriRef.current ?? undefined,
-        },
+        router.replace({
+          pathname: '/(emergency)/status',
+          params: {
+            frontPhotoUri: frontPhotoUriRef.current ?? undefined,
+            rearPhotoUri: rearPhotoUriRef.current ?? undefined,
+          },
+        });
       });
     }
   }, [state, router]);

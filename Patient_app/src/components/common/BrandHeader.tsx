@@ -17,7 +17,7 @@ interface BrandHeaderProps {
 export const BrandHeader: React.FC<BrandHeaderProps> = ({
   subtitle = 'Emergency Medical Response Network',
 }) => {
-  const { colors, typography, spacing, borderRadius } = useTheme();
+  const { colors, borderRadius } = useTheme();
 
   return (
     <View style={styles.container}>

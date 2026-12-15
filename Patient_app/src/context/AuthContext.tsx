@@ -66,7 +66,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    restoreSession();
+    queueMicrotask(() => {
+      void restoreSession();
+    });
   }, [restoreSession]);
 
   const login = useCallback(async (credentials: LoginCredentials) => {

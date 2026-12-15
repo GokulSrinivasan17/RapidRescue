@@ -25,7 +25,7 @@ import { Config } from '@/config/env';
 export default function SplashScreen() {
   const router = useRouter();
   const { colors, borderRadius } = useTheme();
-  const { status, isAuthenticated } = useAuth();
+  const { status } = useAuth();
   const [minSplashElapsed, setMinSplashElapsed] = useState(false);
 
   useEffect(() => {

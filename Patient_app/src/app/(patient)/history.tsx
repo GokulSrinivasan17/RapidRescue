@@ -35,7 +35,9 @@ export default function EmergencyHistoryScreen() {
   }, []);
 
   useEffect(() => {
-    void load();
+    queueMicrotask(() => {
+      void load();
+    });
   }, [load]);
 
   const statusVariant = (status: string) => {

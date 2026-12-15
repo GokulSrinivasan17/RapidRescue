@@ -45,13 +45,15 @@ export default function PatientHomeScreen() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
 
-  const holdAnim = useRef(new Animated.Value(0)).current;
+  const [holdAnim] = useState(() => new Animated.Value(0));
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    setIsEmergencyActive(emergencyService.hasActiveEmergency());
-    void captureGps();
+    queueMicrotask(() => {
+      setIsEmergencyActive(emergencyService.hasActiveEmergency());
+      void captureGps();
+    });
   }, [captureGps]);
 
   useEffect(() => {

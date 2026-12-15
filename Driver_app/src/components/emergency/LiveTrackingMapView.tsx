@@ -385,7 +385,9 @@ export const LiveTrackingMapView: React.FC<LiveTrackingMapViewProps> = ({
   );
 
   const lastRoutedOriginRef = useRef<{ lat: number; lng: number } | null>(null);
+  const routeRequestIdRef = useRef<number>(0);
   const [roadRouteCoords, setRoadRouteCoords] = useState<number[][] | null>(null);
+  const [routeFallbackActive, setRouteFallbackActive] = useState<boolean>(false);
 
   useEffect(() => {
     if (!effectiveDriverLat || !effectiveDriverLng || !patientLat || !patientLng) return;
@@ -396,15 +398,29 @@ export const LiveTrackingMapView: React.FC<LiveTrackingMapViewProps> = ({
     if (movedMeters < 150) return;
 
     lastRoutedOriginRef.current = { lat: effectiveDriverLat, lng: effectiveDriverLng };
+    const reqId = ++routeRequestIdRef.current;
+    let cancelled = false;
     const url = `${API_CONFIG.baseUrl}/api/v1/routing/route?origin_lat=${effectiveDriverLat}&origin_lon=${effectiveDriverLng}&dest_lat=${patientLat}&dest_lon=${patientLng}`;
     fetch(url)
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (json?.geometry && Array.isArray(json.geometry)) {
+        if (cancelled || reqId !== routeRequestIdRef.current) return;
+        if (json?.geometry && Array.isArray(json.geometry) && json.geometry.length > 1) {
           setRoadRouteCoords(json.geometry as number[][]);
+          setRouteFallbackActive(json.provider !== 'OSRM');
+        } else {
+          setRouteFallbackActive(true);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled && reqId === routeRequestIdRef.current) {
+          setRouteFallbackActive(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [effectiveDriverLat, effectiveDriverLng, patientLat, patientLng]);
 
   // Live marker updates via injectJavaScript / postMessage without reloading the WebView
@@ -511,6 +527,11 @@ export const LiveTrackingMapView: React.FC<LiveTrackingMapViewProps> = ({
               ? 'Prepare patient triage & stabilization equipment'
               : `In 450m, prepare to turn right toward ${patientAddress}`}
           </Text>
+          {routeFallbackActive ? (
+            <Text style={{ color: '#FBBF24', fontSize: 11, fontWeight: '700', marginTop: 2 }}>
+              Fallback straight-line preview (road routing temporarily unavailable)
+            </Text>
+          ) : null}
         </View>
         <View style={styles.turnEtaBox}>
           <Text style={styles.turnEtaValue}>{isArrived ? '0' : dynamicEta}m</Text>

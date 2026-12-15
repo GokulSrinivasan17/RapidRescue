@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -45,7 +45,7 @@ export const Skeleton: React.FC<{ width?: number | `${number}%`; height?: number
   style,
 }) => {
   const { colors, radii } = useDesignTokens(useColorScheme());
-  const opacity = useRef(new Animated.Value(0.45)).current;
+  const [opacity] = useState(() => new Animated.Value(0.45));
 
   useEffect(() => {
     const loop = Animated.loop(
