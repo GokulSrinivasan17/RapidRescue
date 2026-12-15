@@ -20,3 +20,15 @@ class DispatchCompleteResponse(BaseModel):
     success: bool = True
     requestId: str
     status: str = "COMPLETED"
+
+
+class TripStatusTransitionSchema(BaseModel):
+    requestId: str = Field(..., description="Emergency request ID")
+    status: str = Field(..., description="Target status: IN_PROGRESS, ARRIVED, PATIENT_PICKED, COMPLETED")
+
+
+class TripStatusTransitionResponse(BaseModel):
+    success: bool = True
+    requestId: str
+    previousStatus: str
+    status: str

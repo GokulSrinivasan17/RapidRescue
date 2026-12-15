@@ -467,3 +467,94 @@ class DispatchService:
             )
 
         return emergency
+
+    @staticmethod
+    async def transition_trip_status(
+        db: AsyncSession,
+        driver: Driver,
+        request_id_str: str,
+        next_status_str: str,
+    ) -> tuple[Emergency, str]:
+        """
+        Server-side enforced trip state machine:
+        ACCEPTED -> IN_PROGRESS -> ARRIVED -> PATIENT_PICKED -> COMPLETED
+        """
+        allowed_transitions = {
+            EmergencyStatus.ACCEPTED.value: EmergencyStatus.IN_PROGRESS.value,
+            EmergencyStatus.ASSIGNED.value: EmergencyStatus.IN_PROGRESS.value,
+            EmergencyStatus.IN_PROGRESS.value: EmergencyStatus.ARRIVED.value,
+            EmergencyStatus.ARRIVED.value: EmergencyStatus.PATIENT_PICKED.value,
+            EmergencyStatus.PATIENT_PICKED.value: EmergencyStatus.COMPLETED.value,
+        }
+
+        target = next_status_str.strip().upper()
+        try:
+            emergency_uuid = uuid.UUID(request_id_str)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid emergency request ID format. Must be a valid UUID.",
+            )
+
+        stmt = select(Emergency).where(Emergency.id == emergency_uuid).with_for_update()
+        emergency = (await db.execute(stmt)).scalar_one_or_none()
+        if not emergency:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Emergency request '{request_id_str}' not found.",
+            )
+
+        if str(emergency.assigned_driver_id) != str(driver.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the assigned driver can update this trip status.",
+            )
+
+        previous_status = emergency.status
+        expected_next = allowed_transitions.get(previous_status)
+        if not expected_next or target != expected_next:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Invalid trip status transition from '{previous_status}' to '{target}'.",
+            )
+
+        now = datetime.now(timezone.utc)
+        emergency.status = target
+        if target == EmergencyStatus.COMPLETED.value:
+            emergency.completed_at = now
+            emergency.current_candidate_driver_id = None
+            emergency.response_deadline = None
+            if driver.duty_status == DutyStatus.ONLINE.value:
+                driver.availability_status = AvailabilityStatus.AVAILABLE.value
+            driver.updated_at = now
+
+        await db.commit()
+        await db.refresh(emergency)
+
+        payload = {
+            "requestId": request_id_str,
+            "emergencyId": request_id_str,
+            "previousStatus": previous_status,
+            "status": target,
+            "updatedAt": now.isoformat(),
+        }
+        await ws_manager.send_event_to_driver(
+            driver_id=driver.id,
+            event_type="REQUEST_UPDATE",
+            data=payload,
+        )
+
+        patient_event = (
+            "EMERGENCY_COMPLETED"
+            if target == EmergencyStatus.COMPLETED.value
+            else "AMBULANCE_ARRIVED"
+            if target == EmergencyStatus.ARRIVED.value
+            else "STATUS_CHANGED"
+        )
+        await ws_manager.send_event_to_patient(key=request_id_str, event_type=patient_event, data=payload)
+        if emergency.patient_id:
+            await ws_manager.send_event_to_patient(
+                key=emergency.patient_id, event_type=patient_event, data=payload
+            )
+
+        return emergency, previous_status

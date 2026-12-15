@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, status
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.database import get_db
 from app.models.driver import Driver, VerificationStatus
+from app.models.emergency import Emergency, EmergencyStatus
 from app.utils.security import get_current_driver
 from app.services.driver_service import DriverService
 from app.schemas.driver import (
@@ -74,3 +76,39 @@ async def update_availability(
         availabilityStatus=updated_driver.availability_status,
         message=f"Availability status updated to {updated_driver.availability_status}",
     )
+
+
+@router.get("/me/trips")
+async def get_driver_trip_history(
+    current_driver: Driver = Depends(get_current_driver),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = (
+        select(Emergency)
+        .where(
+            Emergency.assigned_driver_id == current_driver.id,
+            Emergency.status.in_([
+                EmergencyStatus.COMPLETED.value,
+                EmergencyStatus.CANCELLED.value,
+            ]),
+        )
+        .order_by(desc(Emergency.created_at))
+        .limit(50)
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    trips = []
+    for em in rows:
+        duration_minutes = None
+        if em.accepted_at and em.completed_at:
+            duration_minutes = max(1, round((em.completed_at - em.accepted_at).total_seconds() / 60.0))
+        trips.append({
+            "id": str(em.id),
+            "status": em.status,
+            "emergencyType": em.emergency_type,
+            "priority": em.priority,
+            "pickupAddress": em.pickup_address,
+            "date": (em.completed_at or em.created_at).isoformat() if (em.completed_at or em.created_at) else None,
+            "durationMinutes": duration_minutes,
+            "distanceKm": None,
+        })
+    return {"success": True, "trips": trips}

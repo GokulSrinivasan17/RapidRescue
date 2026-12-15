@@ -10,6 +10,8 @@ from app.schemas.dispatch import (
     DispatchRespondResponse,
     DispatchCompleteSchema,
     DispatchCompleteResponse,
+    TripStatusTransitionSchema,
+    TripStatusTransitionResponse,
 )
 
 router = APIRouter(prefix="/api/v1/dispatch", tags=["Dispatch"])
@@ -57,6 +59,27 @@ async def complete_dispatch(
 from sqlalchemy import select
 from app.models.emergency import Emergency, EmergencyStatus
 
+@router.post("/trip-status", response_model=TripStatusTransitionResponse)
+async def transition_trip_status(
+    data: TripStatusTransitionSchema,
+    current_driver: Driver = Depends(get_current_driver),
+    db: AsyncSession = Depends(get_db),
+):
+    emergency, prev_status = await DispatchService.transition_trip_status(
+        db=db,
+        driver=current_driver,
+        request_id_str=data.requestId,
+        next_status_str=data.status,
+    )
+
+    return TripStatusTransitionResponse(
+        success=True,
+        requestId=str(emergency.id),
+        previousStatus=prev_status,
+        status=emergency.status,
+    )
+
+
 @router.get("/active")
 async def get_active_dispatch(
     current_driver: Driver = Depends(get_current_driver),
@@ -70,6 +93,8 @@ async def get_active_dispatch(
                 EmergencyStatus.ACCEPTED.value,
                 EmergencyStatus.ASSIGNED.value,
                 EmergencyStatus.IN_PROGRESS.value,
+                EmergencyStatus.ARRIVED.value,
+                EmergencyStatus.PATIENT_PICKED.value,
             ]),
         )
         .order_by(Emergency.created_at.desc())
