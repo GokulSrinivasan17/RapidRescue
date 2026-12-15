@@ -134,7 +134,10 @@ async def test_patient_registration_and_login_flow():
         emergency_id = em_data["emergency_id"]
 
         # 13. Verify Emergency status endpoint returns DB patient details
-        status_res = await client.get(f"/api/v1/emergencies/{emergency_id}")
+        status_res = await client.get(
+            f"/api/v1/emergencies/{emergency_id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
         assert status_res.status_code == 200
         detail = status_res.json()["data"]
         assert detail["patient_id"] == patient_id

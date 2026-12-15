@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from typing import Dict, Set
 from fastapi import WebSocket
 
@@ -12,16 +13,61 @@ class ConnectionManager:
         self.active_connections: Dict[str, WebSocket] = {}
         # Maps emergency_id or patient_id -> Set[WebSocket]
         self.patient_connections: Dict[str, Set[WebSocket]] = {}
+        # Heartbeat last-seen timestamps (epoch seconds)
+        self.driver_last_seen: Dict[str, float] = {}
+        self.patient_last_seen: Dict[WebSocket, float] = {}
 
     async def connect(self, driver_id: str, websocket: WebSocket):
         await websocket.accept()
         self.active_connections[driver_id] = websocket
+        self.driver_last_seen[driver_id] = time.monotonic()
         logger.info(f"Driver '{driver_id}' connected via WebSocket.")
 
     def disconnect(self, driver_id: str):
         if driver_id in self.active_connections:
             del self.active_connections[driver_id]
+            self.driver_last_seen.pop(driver_id, None)
             logger.info(f"Driver '{driver_id}' disconnected from WebSocket.")
+
+    def touch_driver(self, driver_id: str) -> None:
+        if driver_id in self.active_connections:
+            self.driver_last_seen[driver_id] = time.monotonic()
+
+    def touch_patient(self, websocket: WebSocket) -> None:
+        self.patient_last_seen[websocket] = time.monotonic()
+
+    async def send_pong(self, websocket: WebSocket) -> None:
+        await websocket.send_text(
+            json.dumps({"type": "PONG", "event": "PONG", "data": {"ts": time.time()}})
+        )
+
+    async def cleanup_stale_connections(self, max_idle_seconds: float = 90.0) -> int:
+        """Close and remove connections that have exceeded max_idle_seconds without heartbeat."""
+        now = time.monotonic()
+        removed = 0
+
+        for driver_id, ws in list(self.active_connections.items()):
+            last = self.driver_last_seen.get(driver_id, now)
+            if now - last > max_idle_seconds:
+                try:
+                    await ws.close(code=1001)
+                except Exception:
+                    pass
+                self.disconnect(driver_id)
+                removed += 1
+
+        for key, ws_set in list(self.patient_connections.items()):
+            for ws in list(ws_set):
+                last = self.patient_last_seen.get(ws, now)
+                if now - last > max_idle_seconds:
+                    try:
+                        await ws.close(code=1001)
+                    except Exception:
+                        pass
+                    self.disconnect_patient(key, ws)
+                    removed += 1
+
+        return removed
 
     async def send_event_to_driver(self, driver_id: str, event_type: str, data: dict) -> bool:
         """
@@ -49,9 +95,11 @@ class ConnectionManager:
         if key not in self.patient_connections:
             self.patient_connections[key] = set()
         self.patient_connections[key].add(websocket)
+        self.patient_last_seen[websocket] = time.monotonic()
         logger.info(f"Patient key '{key}' connected via WebSocket.")
 
     def disconnect_patient(self, key: str, websocket: WebSocket):
+        self.patient_last_seen.pop(websocket, None)
         if key in self.patient_connections:
             self.patient_connections[key].discard(websocket)
             if not self.patient_connections[key]:

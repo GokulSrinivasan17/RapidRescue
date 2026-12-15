@@ -2,7 +2,11 @@ import logging
 import uuid
 from typing import Optional
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status, Query
+from sqlalchemy import select
 
+from app.database.database import AsyncSessionLocal
+from app.models.driver import Driver
+from app.models.emergency import Emergency
 from app.utils.security import decode_access_token
 from app.websocket.manager import manager as ws_manager
 
@@ -14,6 +18,7 @@ router = APIRouter(tags=["WebSocket"])
 async def driver_websocket_endpoint(
     websocket: WebSocket,
     token: Optional[str] = Query(None),
+    emergency_id: Optional[str] = Query(None),
 ):
     if not token:
         # Check authorization header if query param token not supplied
@@ -27,6 +32,10 @@ async def driver_websocket_endpoint(
 
     try:
         payload = decode_access_token(token)
+        role = payload.get("role")
+        if role and role != "DRIVER":
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
         driver_id = payload.get("driver_id") or payload.get("sub")
         if not driver_id:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
@@ -36,17 +45,42 @@ async def driver_websocket_endpoint(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await ws_manager.connect(driver_id, websocket)
+    async with AsyncSessionLocal() as db:
+        driver_row = (
+            await db.execute(select(Driver).where(Driver.id == str(driver_id)))
+        ).scalar_one_or_none()
+        if not driver_row:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+
+        if emergency_id:
+            try:
+                em_uuid = uuid.UUID(emergency_id)
+            except ValueError:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+            emergency_row = (
+                await db.execute(select(Emergency).where(Emergency.id == em_uuid))
+            ).scalar_one_or_none()
+            if not emergency_row or str(emergency_row.assigned_driver_id) != str(driver_id):
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+
+    await ws_manager.connect(str(driver_id), websocket)
     try:
         while True:
             # Keep connection open and receive optional client messages/pings
             data = await websocket.receive_text()
-            logger.info(f"Received WS message from driver {driver_id}: {data}")
+            ws_manager.touch_driver(str(driver_id))
+            if data.strip().upper() == "PING" or '"PING"' in data:
+                await ws_manager.send_pong(websocket)
+            else:
+                logger.info(f"Received WS message from driver {driver_id}")
     except WebSocketDisconnect:
-        ws_manager.disconnect(driver_id)
+        ws_manager.disconnect(str(driver_id))
     except Exception as e:
         logger.error(f"WebSocket error for driver {driver_id}: {e}")
-        ws_manager.disconnect(driver_id)
+        ws_manager.disconnect(str(driver_id))
 
 
 @router.websocket("/ws/patient")
@@ -61,40 +95,43 @@ async def patient_websocket_endpoint(
         if auth_header and auth_header.startswith("Bearer "):
             token = auth_header.split(" ")[1]
 
-    sub_key = emergency_id or patient_id
-    caller_patient_id: Optional[str] = None
-
-    if token:
-        try:
-            payload = decode_access_token(token)
-            sub_key = sub_key or payload.get("emergency_id") or payload.get("patient_id") or payload.get("sub")
-            caller_patient_id = str(payload.get("patient_id") or payload.get("sub") or "")
-        except Exception as e:
-            logger.warning(f"Patient WebSocket token decoding failed: {e}")
-            # Token was supplied but is invalid — reject
-            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-            return
-
-    if not sub_key:
+    if not token:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # Security check (JWT-stateless): if emergency_id is provided AND a token was provided,
-    # verify the caller is the patient who created the emergency.
-    # For anonymous emergencies (patient_id starts with 'device_' or no token), allow access.
-    # This prevents unauthorized users from connecting to track another patient's emergency
-    # by guessing the emergency UUID.
-    if emergency_id and token:
-        # Caller must have a valid patient_id in the token
+    try:
+        payload = decode_access_token(token)
+        role = payload.get("role")
+        if role and role != "PATIENT":
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+        caller_patient_id = str(payload.get("patient_id") or payload.get("sub") or "")
         if not caller_patient_id:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
-        # We allow any authenticated patient or driver to connect for now.
-        # The token is valid — this provides baseline authentication.
-        # Full ownership enforcement at the REST GET /emergencies/{id} endpoint.
-        pass
-    elif emergency_id and not token:
-        # Anonymous access with only an emergency_id — block to prevent UUID-guessing tracking
+    except Exception as e:
+        logger.warning(f"Patient WebSocket token decoding failed: {e}")
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    sub_key = emergency_id or patient_id or caller_patient_id
+
+    if emergency_id:
+        try:
+            em_uuid = uuid.UUID(emergency_id)
+        except ValueError:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+
+        async with AsyncSessionLocal() as db:
+            emergency = (
+                await db.execute(select(Emergency).where(Emergency.id == em_uuid))
+            ).scalar_one_or_none()
+
+        if not emergency or str(emergency.patient_id) != caller_patient_id:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+    elif patient_id and str(patient_id) != caller_patient_id:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
@@ -113,7 +150,11 @@ async def patient_websocket_endpoint(
         )
         while True:
             data = await websocket.receive_text()
-            logger.info(f"Received WS message from patient {sub_key_str}: {data}")
+            ws_manager.touch_patient(websocket)
+            if data.strip().upper() == "PING" or '"PING"' in data:
+                await ws_manager.send_pong(websocket)
+            else:
+                logger.info(f"Received WS message from patient {sub_key_str}")
     except WebSocketDisconnect:
         ws_manager.disconnect_patient(sub_key_str, websocket)
     except Exception as e:
