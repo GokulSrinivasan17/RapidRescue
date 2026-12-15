@@ -108,9 +108,7 @@ export default function EmergencyStatusScreen() {
 
   useEffect(() => {
     if (dispatchStatus !== 'sending') {
-      queueMicrotask(() => {
-        if (isMounted.current) setIsServerWaking(false);
-      });
+      setIsServerWaking(false);
       return;
     }
     const timer = setTimeout(() => {

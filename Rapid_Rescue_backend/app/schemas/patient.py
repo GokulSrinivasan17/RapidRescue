@@ -1,5 +1,5 @@
 from typing import Optional
-from pydantic import BaseModel, ConfigDict, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr
 
 
 class PatientRegisterSchema(BaseModel):
@@ -58,7 +58,8 @@ class PatientProfileSchema(BaseModel):
     emergencyContactMobile: Optional[str] = None
     createdAt: str
 
-    model_config = ConfigDict(from_attributes=True)
+    class Config:
+        from_attributes = True
 
 
 class PatientUpdateSchema(BaseModel):

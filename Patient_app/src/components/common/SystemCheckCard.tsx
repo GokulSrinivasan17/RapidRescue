@@ -14,7 +14,7 @@ import { StatusBadge } from './StatusBadge';
 import { PulseDot } from './PulseDot';
 
 export const SystemCheckCard: React.FC = () => {
-  const { colors, borderRadius } = useTheme();
+  const { colors, borderRadius, spacing } = useTheme();
 
   return (
     <View

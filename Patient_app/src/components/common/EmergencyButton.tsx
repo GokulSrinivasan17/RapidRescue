@@ -39,7 +39,7 @@ export const EmergencyButton: React.FC<EmergencyButtonProps> = ({
   style,
   textStyle,
 }) => {
-  const { colors, borderRadius } = useTheme();
+  const { colors, borderRadius, typography } = useTheme();
 
   const getVariantStyles = () => {
     switch (variant) {

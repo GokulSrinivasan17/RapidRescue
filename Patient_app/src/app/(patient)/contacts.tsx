@@ -43,9 +43,7 @@ export default function EmergencyContactsScreen() {
   }, []);
 
   useEffect(() => {
-    queueMicrotask(() => {
-      void load();
-    });
+    void load();
   }, [load]);
 
   const handleAdd = async () => {

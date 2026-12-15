@@ -1,4 +1,4 @@
-/**
+﻿/**
  * RapidRescue FastAPI Authentication Service Adapter
  *
  * Real API integration communicating with the FastAPI backend.

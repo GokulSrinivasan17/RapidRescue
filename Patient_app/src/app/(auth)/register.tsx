@@ -28,7 +28,7 @@ const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 export default function RegisterScreen() {
   const router = useRouter();
-  const { colors, borderRadius } = useTheme();
+  const { colors, borderRadius, spacing } = useTheme();
   const { register, isLoading, error, clearError } = useAuth();
 
   const [name, setName] = useState('');

@@ -45,9 +45,7 @@ export default function PatientProfileScreen() {
   }, []);
 
   useEffect(() => {
-    queueMicrotask(() => {
-      void load();
-    });
+    void load();
   }, [load]);
 
   const handleSave = async () => {

@@ -23,10 +23,11 @@ import { useAuth } from '@/hooks/useAuth';
 import { BrandHeader } from '@/components/common/BrandHeader';
 import { EmergencyInput } from '@/components/common/EmergencyInput';
 import { EmergencyButton } from '@/components/common/EmergencyButton';
+import { StatusBadge } from '@/components/common/StatusBadge';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { colors, borderRadius } = useTheme();
+  const { colors, borderRadius, spacing } = useTheme();
   const { login, isLoading, error, clearError } = useAuth();
 
   const [identifier, setIdentifier] = useState('');

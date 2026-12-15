@@ -4,7 +4,7 @@
  * Micro visual beacon showing system status and readiness.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
 
 interface PulseDotProps {
@@ -16,8 +16,8 @@ export const PulseDot: React.FC<PulseDotProps> = ({
   color = '#10B981',
   size = 10,
 }) => {
-  const [pulseAnim] = useState(() => new Animated.Value(1));
-  const [opacityAnim] = useState(() => new Animated.Value(0.8));
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const opacityAnim = useRef(new Animated.Value(0.8)).current;
 
   useEffect(() => {
     const animation = Animated.loop(

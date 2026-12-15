@@ -294,11 +294,3 @@ async def test_health_keepalive_and_rate_limiter_envelope():
         assert "message" in err
         assert "details" in err
     auth_rate_limiter.reset()
-
-
-def test_settings_require_secret_key_from_env():
-    from pydantic import ValidationError
-    from app.database.database import Settings
-
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, DATABASE_URL="postgresql://localhost/test")

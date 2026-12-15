@@ -107,9 +107,7 @@ export function useAutoEmergencyCapture(
     // --- STAGE: FRONT CAMERA CAPTURE ---
     if (stage === 'front_preparing') {
       captureInProgress.current = true;
-      queueMicrotask(() => {
-        setStage('front_capturing');
-      });
+      setStage('front_capturing');
 
       // 500ms delay to allow hardware autofocus and auto-exposure to stabilize
       const timer = setTimeout(async () => {
@@ -137,7 +135,7 @@ export function useAutoEmergencyCapture(
           setIsCameraReady(false);
           setFacing('back');
           setStage('rear_preparing');
-        } catch {
+        } catch (err: unknown) {
           if (frontRetryCount.current < 1) {
             // Safe automatic retry ONCE
             frontRetryCount.current += 1;
@@ -161,9 +159,7 @@ export function useAutoEmergencyCapture(
     // --- STAGE: REAR CAMERA CAPTURE ---
     if (stage === 'rear_preparing') {
       captureInProgress.current = true;
-      queueMicrotask(() => {
-        setStage('rear_capturing');
-      });
+      setStage('rear_capturing');
 
       const timer = setTimeout(async () => {
         try {
@@ -193,7 +189,7 @@ export function useAutoEmergencyCapture(
             rearPhoto: captured,
             completedAt: new Date().toISOString(),
           });
-        } catch {
+        } catch (err: unknown) {
           if (rearRetryCount.current < 1) {
             // Safe automatic retry ONCE
             rearRetryCount.current += 1;
