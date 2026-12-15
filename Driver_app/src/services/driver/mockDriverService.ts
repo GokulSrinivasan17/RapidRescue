@@ -98,6 +98,10 @@ export const mockDriverService: IDriverService = {
     await new Promise((resolve) => setTimeout(resolve, 150));
     return { status: mockProfileState.isVerified ? 'VERIFIED' : 'PENDING' };
   },
+
+  async getTripHistory() {
+    return [];
+  },
 };
 
 /**

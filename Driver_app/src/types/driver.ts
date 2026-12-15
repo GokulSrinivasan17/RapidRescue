@@ -71,5 +71,17 @@ export interface IDriverService {
   }>;
   updateLocation(payload: DriverLocationUpdatePayload): Promise<{ success: boolean; timestamp: number }>;
   getVerificationStatus(driverId: string): Promise<{ status: VerificationStatus }>;
+  getTripHistory(): Promise<DriverTripHistoryItem[]>;
+}
+
+export interface DriverTripHistoryItem {
+  id: string;
+  status: string;
+  emergencyType?: string | null;
+  priority?: string | null;
+  pickupAddress?: string | null;
+  date?: string | null;
+  durationMinutes?: number | null;
+  distanceKm?: number | null;
 }
 

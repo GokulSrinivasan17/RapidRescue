@@ -220,9 +220,9 @@ export async function startBackgroundLocationTracking(): Promise<{
     await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME, {
       accuracy: Location.Accuracy.Balanced,
       timeInterval: 15000,
-      distanceInterval: 15,
+      distanceInterval: 5,
       deferredUpdatesInterval: 15000,
-      deferredUpdatesDistance: 15,
+      deferredUpdatesDistance: 5,
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true,
       foregroundService: {
@@ -242,13 +242,34 @@ export async function startBackgroundLocationTracking(): Promise<{
 }
 
 /**
+ * Returns whether the background location task is currently registered and active.
+ */
+export async function isBackgroundLocationTrackingActive(): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    return false;
+  }
+  try {
+    if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK_NAME)) {
+      return false;
+    }
+    return await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Adjusts background GPS cadence: faster on active trip (5s / 5m) vs slower when idle (15s / 25m).
  */
 export async function setBackgroundTripMode(onTrip: boolean): Promise<void> {
-  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'web') {
+    return;
+  }
   try {
     const started = await isBackgroundLocationTrackingActive();
-    if (!started) return;
+    if (!started) {
+      return;
+    }
     await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME, {
       accuracy: onTrip ? Location.Accuracy.High : Location.Accuracy.Balanced,
       timeInterval: onTrip ? 5000 : 15000,
@@ -268,22 +289,5 @@ export async function setBackgroundTripMode(onTrip: boolean): Promise<void> {
     });
   } catch {
     // Non-fatal reconfiguration failure
-  }
-}
-
-/**
- * Returns whether the background location task is currently registered and active.
- */
-export async function isBackgroundLocationTrackingActive(): Promise<boolean> {
-  if (Platform.OS === 'web') {
-    return false;
-  }
-  try {
-    if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK_NAME)) {
-      return false;
-    }
-    return await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME);
-  } catch {
-    return false;
   }
 }

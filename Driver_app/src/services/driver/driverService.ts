@@ -18,6 +18,7 @@ import {
   DriverDutyStatus,
   DriverAvailability,
   VerificationStatus,
+  DriverTripHistoryItem,
 } from '../../types/index';
 import { isMockEnabled, getBaseUrl } from '../../config/apiConfig';
 import { apiClient } from '../api/apiClient';
@@ -412,33 +413,19 @@ class DriverService implements IDriverService {
     }
   }
 
-  async getTripHistory(): Promise<
-    Array<{
-      id: string;
-      status: string;
-      emergencyType?: string | null;
-      priority?: string | null;
-      pickupAddress?: string | null;
-      date?: string | null;
-      durationMinutes?: number | null;
-      distanceKm?: number | null;
-    }>
-  > {
-    const res = await apiClient.get<{
+  /**
+   * Retrieves completed/cancelled driver trip history from GET /api/v1/drivers/me/trips
+   */
+  async getTripHistory(): Promise<DriverTripHistoryItem[]> {
+    if (isMockEnabled()) {
+      return mockDriverService.getTripHistory();
+    }
+    const response = await apiClient.get<{
       success: boolean;
-      trips: Array<{
-        id: string;
-        status: string;
-        emergencyType?: string | null;
-        priority?: string | null;
-        pickupAddress?: string | null;
-        date?: string | null;
-        durationMinutes?: number | null;
-        distanceKm?: number | null;
-      }>;
+      trips: DriverTripHistoryItem[];
     }>('/api/v1/drivers/me/trips');
-    return res.data?.trips || [];
+    return response.data?.trips || [];
   }
 }
 
-export const driverService = new DriverService();
+export const driverService: IDriverService = new DriverService();
